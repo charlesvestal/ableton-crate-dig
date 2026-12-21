@@ -4,6 +4,9 @@ An Ableton Live extension for digging up old records to sample. Dig through rand
 
 Crate Dig has two crates. Pick one with the **Records · Sounds** switch at the top of the dialog. Each **Dig!** picks one of the crate's providers at random, with equal odds, and digs one record from it. If that provider finds nothing for your filters, Crate Dig tries the crate's other providers in random order before it says nothing matched. The card says where the record came from ("via Netlabels"), and so does the status line, with the number of matches: "via Discogs · 14,515 matches".
 
+<img width="2544" height="1742" alt="CleanShot 2026-12-21 at 4 03 43 PM@2x" src="https://github.com/user-attachments/assets/a680a650-0e72-49a4-aa69-67b5ad08f3f9" />
+
+
 | Crate | Providers | Filters |
 |---|---|---|
 | **Records** | Archive 78s, Netlabels, Europeana, Discogs + YouTube, Wikimedia Commons; Old-time radio with Genre Radio only | Decade, Genre, Country, Additional terms |
