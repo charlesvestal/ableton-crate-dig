@@ -85,6 +85,34 @@ describe("normalizeSettings", () => {
     expect(normalizeSettings({ usedThisProject: "yes" }).usedThisProject).toBe(false);
   });
 
+  it("downloads Freesound originals by default and keeps a boolean freesoundOriginals", () => {
+    expect(defaultSettings().freesoundOriginals).toBe(true);
+    expect(normalizeSettings({}).freesoundOriginals).toBe(true);
+    expect(normalizeSettings({ freesoundOriginals: false }).freesoundOriginals).toBe(false);
+    expect(normalizeSettings({ freesoundOriginals: "no" }).freesoundOriginals).toBe(true);
+  });
+
+  it("keeps a valid Freesound login, and has none by default", () => {
+    const auth = { accessToken: "a", refreshToken: "r", expiresAt: 1_700_000_000_000, username: "tom" };
+    expect(defaultSettings()).not.toHaveProperty("freesoundAuth");
+    expect(normalizeSettings({})).not.toHaveProperty("freesoundAuth");
+    expect(normalizeSettings({ freesoundAuth: { ...auth, extra: 1 } }).freesoundAuth).toEqual(auth);
+    expect(normalizeSettings({ freesoundAuth: { ...auth, username: undefined } }).freesoundAuth).toEqual({ ...auth, username: "" });
+  });
+
+  it("drops a Freesound login that is broken", () => {
+    const auth = { accessToken: "a", refreshToken: "r", expiresAt: 1, username: "tom" };
+    for (const bad of [
+      "token",
+      { ...auth, accessToken: "" },
+      { ...auth, refreshToken: 3 },
+      { ...auth, expiresAt: "soon" },
+      { ...auth, expiresAt: Number.NaN },
+    ]) {
+      expect(normalizeSettings({ freesoundAuth: bad })).not.toHaveProperty("freesoundAuth");
+    }
+  });
+
   it("falls back to the default autoplay for a non-boolean", () => {
     expect(normalizeSettings({ autoplay: "false" }).autoplay).toBe(true);
     expect(normalizeSettings({ autoplay: 0 }).autoplay).toBe(true);
@@ -166,6 +194,13 @@ describe("isDigRecord", () => {
     expect(isDigRecord({ ...record, source: "nasa" })).toBe(false);
     expect(isDigRecord({ ...record, collection: "netlabels" })).toBe(true);
     expect(isDigRecord({ ...record, collection: 3 })).toBe(false);
+  });
+  it("accepts a Freesound file type and size, which must be a string and a number", () => {
+    const fs = { ...record, source: "freesound", fileType: "wav", fileSize: 1000 };
+    expect(isDigRecord(fs)).toBe(true);
+    expect(isDigRecord({ ...fs, fileType: 3 })).toBe(false);
+    expect(isDigRecord({ ...fs, fileSize: "1000" })).toBe(false);
+    expect(normalizeHistory([fs])[0]).toMatchObject({ fileType: "wav", fileSize: 1000 });
   });
   it("accepts a loop flag, which must be a boolean", () => {
     expect(isDigRecord({ ...record, source: "freesound", loop: true })).toBe(true);

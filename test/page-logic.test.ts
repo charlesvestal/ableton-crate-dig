@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { CRATE_SOURCES, defaultSettings, HISTORY_LIMIT, platformOf, SAVED_LIMIT, type DigRecord, type SavedRecord, type Settings } from "../src/model.js";
 import {
   buildResult,
+  freesoundLoginText,
   chipLabel,
   formatTime,
   keyAction,
@@ -135,7 +136,14 @@ describe("setupSteps", () => {
 
   it("asks for the Europeana and Freesound keys, and not for yt-dlp", () => {
     expect(ids("europeana", none, false)).toEqual(["europeana-key"]);
-    expect(ids("freesound", { ...none, freesoundKey: " " }, false)).toEqual(["freesound-key"]);
+    expect(ids("freesound", { ...none, freesoundKey: " " }, false)).toEqual(["freesound-login", "freesound-key"]);
+  });
+
+  it("counts Freesound as set up when logged in or with a key", () => {
+    const auth = { accessToken: "a", refreshToken: "r", expiresAt: 0, username: "tom" };
+    expect(ids("freesound", { ...none, freesoundAuth: auth }, false)).toEqual([]);
+    expect(ids("freesound", { ...none, freesoundKey: "k" }, false)).toEqual([]);
+    expect(availableSources("sounds", { ...none, freesoundAuth: auth }, true)).toContain("freesound");
   });
 
   it("asks for the Europeana key for Europeana sounds too", () => {
@@ -161,7 +169,7 @@ describe("source switches and setup", () => {
   it("lists the setup steps of every source that is on, when none can dig", () => {
     const blocked = blockedSetup("sounds", none, false);
     expect(blocked.map((b) => [b.source, b.guides.map((g) => g.id)])).toEqual([
-      ["freesound", ["freesound-key"]],
+      ["freesound", ["freesound-login", "freesound-key"]],
       ["europeanasounds", ["europeana-key"]],
     ]);
     const off = { ...none, sources: { ...none.sources, freesound: false, europeanasounds: false } };
@@ -178,7 +186,7 @@ describe("source switches and setup", () => {
     expect(setupNote({ ...none, europeanaKey: "k", sources: { ...none.sources, discogs: false } }, true)).toBe("");
     expect(setupNote({ ...none, records: { ...none.records, genre: "Radio" } }, true)).toBe("");
     expect(setupNote({ ...none, mode: "sounds" }, true)).toBe("Freesound and Europeana sounds are off: set them up in Settings.");
-    expect(setupNote({ ...none, mode: "sounds", europeanaKey: "k" }, true)).toBe("Freesound is off: add a key in Settings.");
+    expect(setupNote({ ...none, mode: "sounds", europeanaKey: "k" }, true)).toBe("Freesound is off: log in or add a key in Settings.");
     expect(setupNote({ ...none, mode: "sounds", freesoundKey: "k" }, true)).toBe("Europeana sounds is off: add a key in Settings.");
   });
 });
@@ -196,6 +204,12 @@ describe("GUIDES", () => {
       expect(parsed.protocol).toBe("https:");
       expect(parsed.href).toBe(url);
     }
+  });
+
+  it("says where to log in to Freesound", () => {
+    expect(GUIDES["freesound-login"].title).toBe("A Freesound login");
+    expect(text(GUIDES["freesound-login"])).toContain("Log in with Freesound");
+    expect(GUIDES["freesound-key"].title).toBe("Or a Freesound API key");
   });
 
   it("says where to paste each key", () => {
@@ -400,6 +414,21 @@ describe("buildResult", () => {
     expect(parseDialogResult(JSON.stringify(result), defaultSettings())).toEqual(result);
   });
 
+  it("carries the Freesound login and the originals switch to the extension", () => {
+    const freesoundAuth = { accessToken: "a", refreshToken: "r", expiresAt: 5, username: "tom" };
+    const result = buildResult("cancel", { ...settings, freesoundAuth, freesoundOriginals: false }, [], null);
+    expect(result.settings.freesoundAuth).toEqual(freesoundAuth);
+    expect(result.settings.freesoundAuth).not.toBe(freesoundAuth);
+    expect(result.settings.freesoundOriginals).toBe(false);
+    expect(parseDialogResult(JSON.stringify(result), defaultSettings())).toEqual(result);
+    expect(buildResult("cancel", settings, [], null).settings).not.toHaveProperty("freesoundAuth");
+  });
+
+  it("says who is logged in to Freesound", () => {
+    expect(freesoundLoginText({ accessToken: "a", refreshToken: "r", expiresAt: 5, username: "tom" })).toBe("Logged in as tom");
+    expect(freesoundLoginText({ accessToken: "a", refreshToken: "r", expiresAt: 5, username: "" })).toBe("Logged in to Freesound");
+  });
+
   it("builds a cancel result without a record", () => {
     const result = buildResult("cancel", settings, [rec("a")], rec("a"));
     expect(result.action).toBe("cancel");
@@ -589,6 +618,19 @@ describe("dig ahead", () => {
     // Freesound's key doesn't count in Records.
     a.freesoundKey = "new";
     expect(digKey(a, records)).toBe(before);
+  });
+
+  it("digKey counts the Freesound login in Sounds, but not a refresh of its tokens", () => {
+    const a = base();
+    a.mode = "sounds";
+    const before = digKey(a, ["freesound"]);
+    a.freesoundAuth = { accessToken: "a", refreshToken: "r", expiresAt: 1, username: "tom" };
+    const loggedIn = digKey(a, ["freesound"]);
+    expect(loggedIn).not.toBe(before);
+    a.freesoundAuth = { accessToken: "a2", refreshToken: "r2", expiresAt: 2, username: "tom" };
+    expect(digKey(a, ["freesound"])).toBe(loggedIn);
+    delete a.freesoundAuth;
+    expect(digKey(a, ["freesound"])).toBe(before);
   });
 
   it("digKey counts the Europeana key for Europeana sounds", () => {

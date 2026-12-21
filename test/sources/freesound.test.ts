@@ -5,7 +5,9 @@
 import { describe, expect, it } from "vitest";
 import {
   formatDuration,
+  freesoundOriginalUrl,
   freesoundSearchUrl,
+  originalExtension,
   parseFreesoundSearch,
   parseFreesoundSound,
 } from "../../src/sources/freesound.js";
@@ -21,7 +23,7 @@ function params(url: string): Record<string, string> {
 }
 
 const ANY = { word: "", maxSeconds: "", license: "" };
-const FIELDS = "id,name,username,license,duration,previews,images,url,tags";
+const FIELDS = "id,name,username,license,duration,previews,images,url,tags,type,filesize";
 
 describe("freesoundSearchUrl", () => {
   it("searches all sounds with the token as a parameter", () => {
@@ -41,6 +43,10 @@ describe("freesoundSearchUrl", () => {
       sort: "created_desc",
       token: "KEY",
     });
+  });
+
+  it("leaves the token out when logged in: the login goes in a header", () => {
+    expect(params(freesoundSearchUrl(ANY, "", 1, 15))).toEqual({ query: "", fields: FIELDS, page_size: "15", page: "1" });
   });
 
   it("ignores a length that isn't a number", () => {
@@ -103,6 +109,14 @@ describe("parseFreesoundSound", () => {
     expect(r?.cover).toBeUndefined();
   });
 
+  it("keeps the original file's type and size, for downloading it when logged in", () => {
+    const r = parseFreesoundSound({ id: 1, name: "x", type: "wav", filesize: 123456, previews: { "preview-hq-mp3": "https://a" } });
+    expect(r).toMatchObject({ fileType: "wav", fileSize: 123456 });
+    const bare = parseFreesoundSound({ id: 1, name: "x", type: 3, filesize: "big", previews: { "preview-hq-mp3": "https://a" } });
+    expect(bare).not.toHaveProperty("fileType");
+    expect(bare).not.toHaveProperty("fileSize");
+  });
+
   it("returns null without a preview or an id", () => {
     expect(parseFreesoundSound(results()[2])).toBeNull();
     expect(parseFreesoundSound({ name: "x", previews: { "preview-hq-mp3": "https://a" } })).toBeNull();
@@ -130,5 +144,30 @@ describe("Freesound loops", () => {
   it("leaves other sounds unmarked, drum-loop alone included", () => {
     expect(parseFreesoundSound(fixture("freesound-search.json").results[0])).not.toHaveProperty("loop");
     expect(parseFreesoundSound({ id: 1, name: "x", tags: ["drum-loop"], previews: { "preview-hq-mp3": "https://a" } })).not.toHaveProperty("loop");
+  });
+});
+
+describe("original files", () => {
+  it("downloads from the sound's download address", () => {
+    expect(freesoundOriginalUrl("188046")).toBe("https://freesound.org/apiv2/sounds/188046/download/");
+  });
+
+  it.each([
+    ["wav", ".wav"],
+    ["WAV", ".wav"],
+    ["aif", ".aif"],
+    ["aiff", ".aif"],
+    ["flac", ".flac"],
+    ["mp3", ".mp3"],
+    ["ogg", ".ogg"],
+    ["m4a", ".m4a"],
+  ])("type %s is saved as %s", (type, ext) => {
+    expect(originalExtension(type)).toBe(ext);
+  });
+
+  it("gives null for a type it doesn't know", () => {
+    expect(originalExtension("")).toBeNull();
+    expect(originalExtension(undefined)).toBeNull();
+    expect(originalExtension("exe")).toBeNull();
   });
 });

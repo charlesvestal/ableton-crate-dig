@@ -480,6 +480,35 @@ describe("shuffle: Freesound", () => {
     expect(f.calls.every((c) => !c.headers)).toBe(true);
   });
 
+  it("searches with the login in a Bearer header, and no token, when logged in", async () => {
+    const f = fakeFetch([
+      [/page_size=1&/, ok({ count: 30, results: [] })],
+      [/search\/text/, ok(fixture("freesound-search.json"))],
+    ]);
+    const auth = { accessToken: "acc", refreshToken: "ref", expiresAt: Date.now() + 86_400_000, username: "tom" };
+    const c: Case = { ...freesoundSettings("fskey"), keys: { ...KEYS, freesoundKey: "fskey", freesoundAuth: auth } };
+    await shuffle(c, f, seq(0, 0));
+    expect(f.calls).toHaveLength(2);
+    for (const call of f.calls) {
+      expect(param(call.url, "token")).toBeUndefined();
+      expect(call.headers).toEqual({ Authorization: "Bearer acc" });
+    }
+  });
+
+  it("needs no key when logged in", async () => {
+    const f = fakeFetch([[/search\/text/, ok({ count: 0, results: [] })]]);
+    const auth = { accessToken: "acc", refreshToken: "ref", expiresAt: 0, username: "" };
+    const c: Case = { ...freesoundSettings(""), keys: { ...KEYS, freesoundKey: "", freesoundAuth: auth } };
+    await expect(shuffle(c, f, seq())).rejects.toBeInstanceOf(NoMatchError);
+  });
+
+  it("says to log in again when Freesound refuses the login", async () => {
+    const f = fakeFetch([[/search\/text/, { status: 401 }]]);
+    const auth = { accessToken: "acc", refreshToken: "ref", expiresAt: 0, username: "" };
+    const c: Case = { ...freesoundSettings(""), keys: { ...KEYS, freesoundAuth: auth } };
+    await expect(shuffle(c, f, seq())).rejects.toThrow("Freesound refused the login. Log in to Freesound again in Settings.");
+  });
+
   it("stays within Freesound's 10,000 results and varies the sort on big searches", async () => {
     const f = fakeFetch([
       [/page_size=1&/, ok({ count: 612345, results: [] })],

@@ -24,8 +24,12 @@
  * with its ask), the History strip (Clear with its ask, its scroll bar), the digging toast
  * (the provider, moving on to another, archive.org can be slow, the no-match message, none
  * for a record dug ahead, Dig! busy), and the Windows and Mac setup steps.
- * CRATE_DIG_CHECK=crate runs only the checks with made-up records and the toast.
- * It saves <prefix>-records.png, <prefix>-sounds.png, <prefix>-sounds-new.png,
+ * Last, with Freesound's token endpoint, /me/ and search stubbed in the page, it checks the
+ * Freesound login: the login link and its chip, Escape, a refused code, a good code, Bearer
+ * search, a refresh before an expiring login's dig, a refused refresh, and Log out.
+ * CRATE_DIG_CHECK=crate runs only the checks with made-up records and the toast;
+ * CRATE_DIG_CHECK=freesound only the Freesound login checks.
+ * It saves <prefix>-freesound-login.png, <prefix>-freesound-loggedin.png, <prefix>-records.png, <prefix>-sounds.png, <prefix>-sounds-new.png,
  * <prefix>-settings-sources.png, <prefix>-dig-view.png, <prefix>-mycrate-saved.png,
  * <prefix>-mycrate-used.png and <prefix>-digging-toast.png (the prefix defaults to
  * crate-dig in the temp folder).
@@ -169,6 +173,7 @@ function summarize(message: unknown): string {
     for (const key of ["discogsToken", "europeanaKey", "freesoundKey"]) {
       if (parsed.settings?.[key]) parsed.settings[key] = "(set)";
     }
+    if (parsed.settings?.freesoundAuth) parsed.settings.freesoundAuth = "(logged in)";
     return `${String(m.method)} ${JSON.stringify(parsed, null, 2)}`;
   } catch {
     return `${String(m.method)} ${value}`;
@@ -1417,7 +1422,7 @@ async function check(chrome: string): Promise<boolean> {
     const applied = await cdp.eval<{ records: string | null; sounds: string | null; switches: boolean[]; ytdlp: string; recordsShown: boolean }>(`({
       records: document.getElementById("mode-records").getAttribute("aria-checked"),
       sounds: document.getElementById("mode-sounds").getAttribute("aria-checked"),
-      switches: [...document.querySelectorAll("#settings .source-switch input[type=checkbox]")].map((b) => b.checked),
+      switches: [...document.querySelectorAll("#settings .source-switch > .check input[type=checkbox]")].map((b) => b.checked),
       ytdlp: document.getElementById("ytdlp-status").textContent,
       recordsShown: !document.getElementById("records-filters").classList.contains("hidden"),
     })`);
@@ -1427,6 +1432,13 @@ async function check(chrome: string): Promise<boolean> {
         applied.switches.length === 9 && applied.switches.every(Boolean) && applied.ytdlp === "yt-dlp found",
       `${stateRequests} request(s); Records ${applied.records}, Sounds ${applied.sounds}; ${applied.switches.filter(Boolean).length}/${applied.switches.length} switches on; "${applied.ytdlp}"`,
     );
+
+    // CRATE_DIG_CHECK=freesound runs only the Freesound login checks.
+    if (process.env.CRATE_DIG_CHECK === "freesound") {
+      await checkFreesoundLogin(cdp, record);
+      stateOverride = null;
+      return checks.every((c) => c.ok);
+    }
 
     // CRATE_DIG_CHECK=crate runs only the My Crate, History strip and toast checks (quicker while working on them).
     if (process.env.CRATE_DIG_CHECK === "crate") {
@@ -1746,8 +1758,8 @@ async function check(chrome: string): Promise<boolean> {
       await cdp.eval(`document.getElementById("settings-done").click()`);
       const setup = await setupState(cdp);
       record(
-        "Sounds with only Freesound on and no Freesound key shows Freesound's setup steps",
-        setup.lead === "To dig in Sounds, set up a provider" && setup.text.includes("Freesound needs") && setup.text.includes("A Freesound API key") && setup.shuffle && setup.use,
+        "Sounds with only Freesound on and no Freesound login or key shows Freesound's setup steps",
+        setup.lead === "To dig in Sounds, set up a provider" && setup.text.includes("Freesound needs") && setup.text.includes("A Freesound login") && setup.text.includes("Or a Freesound API key") && setup.shuffle && setup.use,
         `"${setup.lead}": "${setup.text.slice(0, 90)}…"`,
       );
       // Its copy chip copies the address and shows the toast.
@@ -1984,6 +1996,10 @@ async function check(chrome: string): Promise<boolean> {
       );
     }
     stateOverride = null;
+
+    // 12. Logging in with Freesound, against a stubbed token endpoint and /me/.
+    await checkFreesoundLogin(cdp, record);
+    stateOverride = null;
   } catch (error) {
     record("headless check", false, error instanceof Error ? error.message : String(error));
   } finally {
@@ -1993,6 +2009,240 @@ async function check(chrome: string): Promise<boolean> {
     fs.rmSync(dir, { recursive: true, force: true });
   }
   return checks.every((c) => c.ok);
+}
+
+/** Settings for Sounds with only Freesound on, and no key. */
+function freesoundOnlyState(extra: Partial<DialogState["settings"]> = {}): DialogState {
+  const sources = Object.fromEntries(Object.keys(defaultSettings().sources).map((s) => [s, s === "freesound"]));
+  return {
+    settings: { ...defaultSettings(), mode: "sounds", sources: sources as never, ...extra },
+    history: [],
+    saved: [],
+    used: [],
+    ytDlpFound: true,
+    ffmpegFound: true,
+    platform: "mac",
+  };
+}
+
+/**
+ * Answers Freesound's token endpoint, /me/ and search in the page: code GOOD gives tokens,
+ * any other code 400; refresh token TESTREFRESH gives new tokens; search gives one sound
+ * whose preview is the test WAV. Requests are in window.__requests.
+ */
+const FREESOUND_MOCK = `(() => {
+  const json = (status, body) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
+  window.__mock = (url, init) => {
+    if (url.startsWith("https://freesound.org/apiv2/oauth2/access_token/")) {
+      const form = new URLSearchParams(init?.body ?? "");
+      if (form.get("grant_type") === "authorization_code" && form.get("code") === "GOOD") {
+        return json(200, { access_token: "TESTACCESS", refresh_token: "TESTREFRESH", expires_in: 86400, scope: "read" });
+      }
+      if (form.get("grant_type") === "refresh_token" && form.get("refresh_token") === "TESTREFRESH") {
+        return json(200, { access_token: "TESTACCESS2", refresh_token: "TESTREFRESH2", expires_in: 86400, scope: "read" });
+      }
+      return json(400, { error: "invalid_grant" });
+    }
+    if (url.startsWith("https://freesound.org/apiv2/me/")) {
+      return (init?.headers?.Authorization ?? "").startsWith("Bearer ") ? json(200, { username: "crate_tester" }) : json(401, {});
+    }
+    if (url.startsWith("https://freesound.org/apiv2/search/text/")) {
+      return json(200, { count: 1, results: [{ id: 4242, name: "Test kick.wav", username: "crate_tester", license: "http://creativecommons.org/publicdomain/zero/1.0/",
+        duration: 1, type: "wav", filesize: 1000, url: "https://freesound.org/people/crate_tester/sounds/4242/", tags: [],
+        previews: { "preview-hq-mp3": location.origin + "/__test.wav" }, images: {} }] });
+    }
+    return null;
+  };
+})()`;
+
+/**
+ * Freesound's login: the login link (S256, Freesound's redirect page) and its copy chip,
+ * Escape back to the button, a refused code, a good code against a stubbed token endpoint
+ * and /me/ ("Logged in as"), Bearer instead of token= for search, a refresh when the login
+ * is about to expire, Log out, and the fit at 640×540.
+ */
+async function checkFreesoundLogin(cdp: Cdp, record: Check): Promise<void> {
+  // The mock goes in before the page's script, since a dig starts as soon as the page loads.
+  await cdp.send("Page.addScriptToEvaluateOnNewDocument", { source: FREESOUND_MOCK });
+  stateOverride = freesoundOnlyState();
+  await cdp.eval(`window.__old = true`);
+  await cdp.send("Page.reload", { ignoreCache: true });
+  await cdp.waitFor(`!window.__old && document.readyState === "complete" && document.getElementById("status").textContent !== "Loading…"`, 10000, "the Freesound-only page");
+
+  const setup = await setupState(cdp);
+  record(
+    "with only Freesound on and no login or key, the setup steps offer the login first, then a key",
+    setup.text.includes("A Freesound login") && setup.text.includes("Log in with Freesound") && setup.text.indexOf("A Freesound login") < setup.text.indexOf("Or a Freesound API key") && setup.shuffle,
+    `"${setup.text.slice(0, 140)}…"`,
+  );
+
+  await cdp.eval(`document.getElementById("setup-settings").click()`);
+  await sleep(200);
+  const shown = (id: string) => `(!document.getElementById("${id}").classList.contains("hidden") && document.getElementById("${id}").offsetParent !== null)`;
+  const before = await cdp.eval<{ button: boolean; steps: boolean; key: boolean; loggedIn: boolean; focused: string }>(`({
+    button: ${shown("fs-login")}, steps: ${shown("fs-login-steps")}, key: ${shown("fs-key-block")}, loggedIn: ${shown("fs-loggedin")},
+    focused: document.activeElement?.id ?? "",
+  })`);
+  record(
+    "Settings shows Log in with Freesound, then Or use an API key, and focuses the login button",
+    before.button && !before.steps && before.key && !before.loggedIn && before.focused === "fs-login",
+    JSON.stringify(before),
+  );
+
+  await cdp.eval(`document.getElementById("fs-login").click()`);
+  await cdp.waitFor(`document.querySelector("#fs-login-link .copy-chip")`, 5000, "the login link");
+  const link = await cdp.eval<{ url: string; steps: string; button: boolean; focused: string }>(`({
+    url: document.querySelector("#fs-login-link .copy-chip").dataset.url,
+    steps: document.querySelector("#fs-login-steps ol").textContent.replace(/\\s+/g, " ").trim(),
+    button: ${shown("fs-login")},
+    focused: document.activeElement?.id ?? "",
+  })`);
+  const u = new URL(link.url);
+  const q = Object.fromEntries(u.searchParams);
+  record(
+    "Log in with Freesound shows the two steps with a login link: S256, the client ID and Freesound's redirect page",
+    u.origin === "https://freesound.org" && u.pathname === "/apiv2/oauth2/authorize/" && q.response_type === "code" && q.client_id === "xW6yVvbN9l4WM2bAqWG6" &&
+      q.redirect_uri === "https://www.freesound.org/home/app_permissions/permission_granted/" && q.code_challenge_method === "S256" &&
+      /^[A-Za-z0-9_-]{43}$/.test(q.code_challenge) && Boolean(q.state) && q.scope === "read" &&
+      link.steps.startsWith("Copy this login link and open it in your browser:") && link.steps.includes("Log in, choose Authorize, then paste the code Freesound shows") &&
+      !link.button && link.focused === "fs-code",
+    `${link.url.slice(0, 90)}…; steps "${link.steps.slice(0, 60)}…"; focus ${link.focused}`,
+  );
+  const copy = await clickToCopy(cdp, "#fs-login-link .copy-chip");
+  record("the login link's chip copies the whole link and shows the toast", copy.copied === link.url && copy.toast === "Link copied" && copy.toastShown, `toast "${copy.toast}"`);
+  await sleep(2000);
+
+  const fit = await cdp.eval<string[]>(`(() => {
+    const problems = [];
+    const s = document.getElementById("settings");
+    if (s.scrollWidth > s.clientWidth) problems.push("Settings scrolls sideways");
+    const panel = s.getBoundingClientRect();
+    for (const sel of ["#fs-login-steps", "#fs-login-link .copy-chip", "#fs-code", "#fs-code-submit", "#fs-login-cancel", "#fs-key-block"]) {
+      const b = document.querySelector(sel).getBoundingClientRect();
+      if (b.right > panel.right - 1 || b.left < panel.left) problems.push(sel + " sticks out");
+    }
+    return problems;
+  })()`);
+  record("the login steps fit Settings at 640×540", fit.length === 0, fit.join("; ") || `${WIDTH}×${HEIGHT}`);
+  await cdp.eval(`document.getElementById("fs-loggedout").scrollIntoView({ block: "start" })`);
+  await sleep(200);
+  await screenshot(cdp, `${screenshotPrefix}freesound-login.png`);
+
+  // Escape goes back to the button without closing Settings or the dialog.
+  const resultsBefore = results.length;
+  await cdp.eval(`document.getElementById("fs-code").focus()`);
+  await key(cdp, "Escape", "Escape", 27);
+  const escaped = await cdp.eval<{ settings: boolean; steps: boolean; button: boolean }>(`({
+    settings: !document.getElementById("settings").classList.contains("hidden"), steps: ${shown("fs-login-steps")}, button: ${shown("fs-login")},
+  })`);
+  record("Escape in the login steps goes back to the button and keeps Settings open", escaped.settings && !escaped.steps && escaped.button && results.length === resultsBefore, JSON.stringify(escaped));
+
+  // A refused code: the message, and a new link.
+  await cdp.eval(`document.getElementById("fs-login").click()`);
+  await cdp.waitFor(`document.querySelector("#fs-login-link .copy-chip")`, 5000, "the login link again");
+  const firstUrl = await cdp.eval<string>(`document.querySelector("#fs-login-link .copy-chip").dataset.url`);
+  await setText(cdp, "fs-code", "BAD");
+  await cdp.eval(`document.getElementById("fs-code-submit").click()`);
+  await cdp.waitFor(`document.getElementById("fs-login-message").textContent.includes("didn't accept")`, 5000, "the refused-code message");
+  const refused = await cdp.eval<{ message: string; url: string; bad: boolean }>(`({
+    message: document.getElementById("fs-login-message").textContent, url: document.querySelector("#fs-login-link .copy-chip").dataset.url,
+    bad: document.getElementById("fs-login-message").classList.contains("bad"),
+  })`);
+  record(
+    "a refused code says so plainly and makes a new login link",
+    refused.message === "Freesound didn't accept that code. Copy a new login link and try again." && refused.bad && refused.url !== firstUrl,
+    `"${refused.message}"`,
+  );
+
+  // A good code (pasted as the whole address): tokens, then /me/, then "Logged in as".
+  const challenge = new URL(refused.url).searchParams.get("code_challenge");
+  await cdp.eval(`window.__requests = []`);
+  await setText(cdp, "fs-code", "https://www.freesound.org/home/app_permissions/permission_granted/?code=GOOD");
+  await key(cdp, "Enter", "Enter", 13);
+  await cdp.waitFor(shown("fs-loggedin"), 5000, "Logged in as");
+  const loggedIn = await cdp.eval<{ user: string; key: boolean; originals: boolean; token: { body: string; type: string }; me: string; verifierOk: boolean }>(`(async () => {
+    const token = window.__requests.find((r) => r.url.includes("/oauth2/access_token/"));
+    const me = window.__requests.find((r) => r.url.includes("/apiv2/me/"));
+    const verifier = new URLSearchParams(token.body).get("code_verifier");
+    const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier)));
+    const b64 = btoa(String.fromCharCode(...digest)).replace(/\\+/g, "-").replace(/\\//g, "_").replace(/=+$/, "");
+    return {
+      user: document.getElementById("fs-user").textContent, key: ${shown("fs-key-block")}, originals: document.getElementById("fs-originals").checked,
+      token: { body: token.body, type: token.headers["Content-Type"] }, me: me.headers.Authorization ?? "",
+      verifierOk: b64 === ${JSON.stringify(challenge)},
+    };
+  })()`);
+  const form = Object.fromEntries(new URLSearchParams(loggedIn.token.body));
+  record(
+    "a good code logs in: the token request has the code, verifier and redirect, /me/ gets the Bearer token, and Settings says Logged in as",
+    loggedIn.user === "Logged in as crate_tester" && !loggedIn.key && loggedIn.originals && loggedIn.verifierOk && loggedIn.me === "Bearer TESTACCESS" &&
+      loggedIn.token.type === "application/x-www-form-urlencoded" && form.grant_type === "authorization_code" && form.code === "GOOD" &&
+      form.client_id === "xW6yVvbN9l4WM2bAqWG6" && form.redirect_uri === "https://www.freesound.org/home/app_permissions/permission_granted/" && !("client_secret" in form),
+    `"${loggedIn.user}"; key field shown ${loggedIn.key}; verifier matches challenge ${loggedIn.verifierOk}; /me/ "${loggedIn.me}"`,
+  );
+  await cdp.eval(`document.getElementById("fs-loggedin").scrollIntoView({ block: "start" })`);
+  await sleep(200);
+  await screenshot(cdp, `${screenshotPrefix}freesound-loggedin.png`);
+
+  // Search uses the Bearer header, not token=.
+  await cdp.eval(`document.getElementById("settings-done").click()`);
+  await cdp.eval(`window.__requests = []`);
+  const dug = await digOnce(cdp, "a Freesound dig while logged in");
+  const searches = await cdp.eval<{ url: string; auth: string }[]>(`window.__requests.filter((r) => r.url.includes("/apiv2/search/text/")).map((r) => ({ url: r.url, auth: r.headers.Authorization ?? "" }))`);
+  record(
+    "after login, Freesound search sends the Bearer token and no token= parameter",
+    searches.length > 0 && searches.every((r) => r.auth === "Bearer TESTACCESS" && !/[?&]token=/.test(r.url)) && dug.title === "Test kick",
+    `${searches.length} search(es); "${dug.title}" ${dug.status}`,
+  );
+
+  // The login travels in the result, and Log out clears it.
+  await cdp.eval(`document.getElementById("settings-button").click()`);
+  await sleep(200);
+  await cdp.eval(`document.getElementById("fs-logout").click()`);
+  const out = await cdp.eval<{ button: boolean; key: boolean; loggedIn: boolean; setup: boolean }>(`({
+    button: ${shown("fs-login")}, key: ${shown("fs-key-block")}, loggedIn: ${shown("fs-loggedin")}, setup: !document.getElementById("setup").classList.contains("hidden"),
+  })`);
+  await cdp.eval(`document.getElementById("settings-done").click()`);
+  const afterLogout = await cancelResult(cdp);
+  record(
+    "Log out shows the login button and the key again, and the result has no login",
+    out.button && out.key && !out.loggedIn && out.setup && afterLogout !== null && afterLogout.settings.freesoundAuth === undefined,
+    JSON.stringify(out),
+  );
+
+  // A login that expires within a minute is refreshed before the dig, and the new tokens go back to the extension.
+  stateOverride = freesoundOnlyState({ freesoundAuth: { accessToken: "OLDACCESS", refreshToken: "TESTREFRESH", expiresAt: Date.now() + 30_000, username: "crate_tester" } });
+  await cdp.eval(`window.__old = true`);
+  await cdp.send("Page.reload", { ignoreCache: true });
+  // The first dig starts on load and refreshes the login first; the dig ahead after it uses the new token too.
+  await cdp.waitFor(`!window.__old && document.readyState === "complete" && document.getElementById("status").textContent.includes("via Freesound")`, 15000, "the first dig with an expiring login");
+  await settle(cdp);
+  const refreshed = await cdp.eval<{ refresh: number; searches: string[] }>(`({
+    refresh: window.__requests.filter((r) => r.url.includes("/oauth2/access_token/") && new URLSearchParams(r.body).get("grant_type") === "refresh_token").length,
+    searches: window.__requests.filter((r) => r.url.includes("/apiv2/search/text/")).map((r) => r.headers.Authorization ?? ""),
+  })`);
+  const refreshResult = await cancelResult(cdp);
+  const auth = refreshResult?.settings.freesoundAuth;
+  record(
+    "a login about to expire is refreshed once before the search, and the dialog result carries the new tokens",
+    refreshed.refresh === 1 && refreshed.searches.length > 0 && refreshed.searches.every((a) => a === "Bearer TESTACCESS2") && auth?.accessToken === "TESTACCESS2" && auth.refreshToken === "TESTREFRESH2" && auth.expiresAt > Date.now() + 3_600_000,
+    `${refreshed.refresh} refresh(es); searches ${refreshed.searches.join(", ")}; saved ${auth ? "new tokens" : "nothing"}`,
+  );
+
+  // A refresh Freesound refuses logs out; without a key, the dig says to log in again.
+  stateOverride = freesoundOnlyState({ freesoundAuth: { accessToken: "OLDACCESS", refreshToken: "REVOKED", expiresAt: Date.now() - 1000, username: "crate_tester" } });
+  await cdp.eval(`window.__old = true`);
+  await cdp.send("Page.reload", { ignoreCache: true });
+  // The first dig starts on load: the refresh is refused, and the dig says to log in again.
+  await cdp.waitFor(`!window.__old && document.readyState === "complete"`, 10000, "the page with a revoked login");
+  await cdp.waitFor(`document.getElementById("status").textContent.includes("Log in to Freesound again")`, 10000, "the logged-out note");
+  const revoked = await cdp.eval<{ status: string; setup: boolean }>(`({ status: document.getElementById("status").textContent, setup: !document.getElementById("setup").classList.contains("hidden") })`);
+  const revokedResult = await cancelResult(cdp);
+  record(
+    "a refresh Freesound refuses clears the login; without a key the dialog says to log in again",
+    revoked.status.includes("Log in to Freesound again in Settings.") && revoked.setup && revokedResult?.settings.freesoundAuth === undefined,
+    `"${revoked.status}"`,
+  );
 }
 
 /**
@@ -2013,8 +2263,14 @@ const stubClipboardSource = `() => {
   const realFetch = window.fetch;
   // window.__slow (a RegExp) holds back the requests it matches by window.__slowMs, for the slow-dig check.
   window.__slow = null;
+  // window.__mock(url, init), when set, may answer a request itself (with a Response), for the Freesound login check.
+  window.__mock = null;
+  window.__requests = [];
   window.fetch = async (url, init) => {
     window.__urls.push(String(url));
+    window.__requests.push({ url: String(url), method: init?.method ?? "GET", headers: init?.headers ?? {}, body: init?.body ?? "" });
+    const mocked = window.__mock && window.__mock(String(url), init);
+    if (mocked) return mocked;
     if (window.__slow && window.__slow.test(String(url))) await new Promise((r) => setTimeout(r, window.__slowMs || 4500));
     return realFetch(url, init);
   };

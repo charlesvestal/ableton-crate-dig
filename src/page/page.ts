@@ -21,6 +21,18 @@ import {
 import { normalizeSaved, normalizeUsed } from "../protocol.js";
 import { digCombined, type CombinedDig, type DigStep } from "../shuffle.js";
 import {
+  authorizeUrl,
+  codeChallenge,
+  freshAuth,
+  LOGGED_OUT,
+  LOGIN_REJECTED,
+  logIn,
+  newState,
+  newVerifier,
+  pastedCode,
+  refreshDue,
+} from "../sources/freesound-auth.js";
+import {
   MODE_SOURCES,
   RECORD_COUNTRY_GROUPS,
   RECORD_DECADES,
@@ -34,6 +46,7 @@ import {
   blockedSetup,
   buildResult,
   chipLabel,
+  freesoundLoginText,
   formatTime,
   COPIED_TOAST,
   copyHint,
@@ -208,6 +221,19 @@ const ui = {
   europeanaKey: $<HTMLInputElement>("europeana-key"),
   europeanaKeySounds: $<HTMLInputElement>("europeana-key-sounds"),
   freesoundKey: $<HTMLInputElement>("freesound-key"),
+  fsLoggedOut: $("fs-loggedout"),
+  fsLogin: $<HTMLButtonElement>("fs-login"),
+  fsLoginSteps: $("fs-login-steps"),
+  fsLoginLink: $("fs-login-link"),
+  fsCode: $<HTMLInputElement>("fs-code"),
+  fsCodeSubmit: $<HTMLButtonElement>("fs-code-submit"),
+  fsLoginCancel: $<HTMLButtonElement>("fs-login-cancel"),
+  fsLoginMessage: $("fs-login-message"),
+  fsLoggedIn: $("fs-loggedin"),
+  fsUser: $("fs-user"),
+  fsLogout: $<HTMLButtonElement>("fs-logout"),
+  fsOriginals: $<HTMLInputElement>("fs-originals"),
+  fsKeyBlock: $("fs-key-block"),
   ytDlpPath: $<HTMLInputElement>("ytdlp-path"),
   sourceBoxes: Object.fromEntries(CRATE_SOURCES.map((s) => [s, $<HTMLInputElement>(`source-${s}`)])) as Record<CrateSource, HTMLInputElement>,
   autoplay: $<HTMLInputElement>("autoplay"),
@@ -302,6 +328,18 @@ const crateSizes = new Map<string, number>();
 /** Modes whose setup note ("Discogs is off: …") has been shown this time the dialog is open. */
 const notedModes = new Set<Mode>();
 let aheadTimer = 0;
+
+/**
+ * A Freesound login in progress: the PKCE verifier and state, kept only in memory, and the
+ * login link made from them. Null when the login steps aren't showing.
+ */
+let pendingLogin: { verifier: string; state: string; url: string } | null = null;
+/** The code is being exchanged for tokens. */
+let loggingIn = false;
+/** A refresh of the Freesound login that is running, so digs share it. */
+let refreshing: Promise<void> | null = null;
+/** Said after the next dig when Freesound refused to refresh the login and there is no key to fall back on. */
+let loginLostNote = "";
 /** How long to wait after a filter change before digging ahead, so typing a word doesn't dig for each letter. */
 const AHEAD_DELAY_MS = 500;
 
@@ -424,6 +462,111 @@ function buildSettingsGuides(): void {
   }
 }
 
+/** Freesound's login: the button and its steps, or who is logged in. The API key shows only when logged out. */
+function renderFreesoundLogin(): void {
+  const auth = settings.freesoundAuth;
+  show(ui.fsLoggedOut, !auth);
+  show(ui.fsLoggedIn, Boolean(auth));
+  show(ui.fsKeyBlock, !auth);
+  ui.fsUser.textContent = auth ? freesoundLoginText(auth) : "";
+  ui.fsOriginals.checked = settings.freesoundOriginals;
+  show(ui.fsLogin.parentElement!, !pendingLogin);
+  show(ui.fsLoginSteps, Boolean(pendingLogin));
+  ui.fsCode.disabled = loggingIn;
+  ui.fsCodeSubmit.disabled = loggingIn;
+}
+
+function setLoginMessage(text: string, error = false): void {
+  ui.fsLoginMessage.textContent = text;
+  ui.fsLoginMessage.classList.toggle("bad", error && Boolean(text));
+}
+
+/** Log in with Freesound: makes a new verifier, state and login link, and shows the steps. */
+async function startLogin(message = "", error = false): Promise<void> {
+  if (!globalThis.crypto?.subtle) {
+    pendingLogin = { verifier: "", state: "", url: "" };
+    renderFreesoundLogin();
+    setLoginMessage("This window can't make a login link. Use an API key instead.", true);
+    return;
+  }
+  const verifier = newVerifier();
+  const state = newState();
+  const url = authorizeUrl(await codeChallenge(verifier), state);
+  pendingLogin = { verifier, state, url };
+  ui.fsLoginLink.replaceChildren(copyChip(url, linkAddress(url)));
+  ui.fsCode.value = "";
+  setLoginMessage(message, error);
+  renderFreesoundLogin();
+  ui.fsCode.focus();
+}
+
+/** Log in: exchanges the pasted code for tokens and reads the user name. */
+async function submitLogin(): Promise<void> {
+  if (!pendingLogin?.verifier || loggingIn) return;
+  const code = pastedCode(ui.fsCode.value);
+  if (!code) return setLoginMessage("Paste the code Freesound shows.", true);
+  loggingIn = true;
+  setLoginMessage("Logging in…");
+  renderFreesoundLogin();
+  try {
+    settings.freesoundAuth = await logIn(code, pendingLogin.verifier, window.fetch.bind(window));
+    pendingLogin = null;
+    loginLostNote = "";
+    setLoginMessage("");
+    loggingIn = false;
+    update();
+    settingsChanged();
+    ui.fsLogout.focus();
+  } catch (error) {
+    loggingIn = false;
+    const message = error instanceof Error ? error.message : String(error);
+    // A code works once and expires quickly: make a new link to go with the message.
+    if (message === LOGIN_REJECTED) await startLogin(message, true);
+    else setLoginMessage(message, true);
+  } finally {
+    loggingIn = false;
+    renderFreesoundLogin();
+  }
+}
+
+/** Cancel (or Escape) in the login steps: back to the button, Settings stays open. */
+function cancelLogin(): void {
+  pendingLogin = null;
+  ui.fsCode.value = "";
+  setLoginMessage("");
+  renderFreesoundLogin();
+  ui.fsLogin.focus();
+}
+
+/** Log out: forgets the login here. Freesound has no call to revoke it. */
+function logOut(): void {
+  delete settings.freesoundAuth;
+  update();
+  settingsChanged();
+  ui.fsLogin.focus();
+}
+
+/**
+ * Before a dig that may search Freesound: refreshes the login if it expires within a
+ * minute. If Freesound refuses, the login is cleared; Freesound then digs with the key if
+ * there is one, and otherwise the next dig says to log in again.
+ */
+function ensureFreshLogin(): Promise<void> {
+  const before = settings.freesoundAuth;
+  if (!before || !available().includes("freesound") || !refreshDue(before, Date.now())) return Promise.resolve();
+  refreshing ??= (async () => {
+    const fresh = await freshAuth(before, window.fetch.bind(window));
+    if (settings.freesoundAuth !== before || !fresh.changed) return; // logged out or in meanwhile, or nothing to change
+    if (fresh.auth) settings.freesoundAuth = fresh.auth;
+    else delete settings.freesoundAuth;
+    if (fresh.loggedOut) {
+      if (!settings.freesoundKey.trim()) loginLostNote = LOGGED_OUT;
+      update();
+    }
+  })().finally(() => (refreshing = null));
+  return refreshing;
+}
+
 /** Shows each source's setup steps under its switch while it needs them, and the key fields of sources that are on. */
 function renderSourceSwitches(): void {
   for (const source of CRATE_SOURCES) {
@@ -436,6 +579,7 @@ function renderSourceSwitches(): void {
       show(guide, missing.has(guide.dataset.guide as GuideId));
     }
   }
+  renderFreesoundLogin();
 }
 
 // --- Filters ---
@@ -1449,6 +1593,7 @@ function showRecord(record: DigRecord, autoplay: boolean): void {
  * known so far. The settings are copied: the user may change them while it runs.
  */
 async function dig(onProgress?: (step: DigStep) => void): Promise<CombinedDig> {
+  await ensureFreshLogin();
   const snapshot: Settings = structuredClone(settings);
   return digCombined(snapshot, available(), window.fetch.bind(window), Math.random, crateSizes, onProgress);
 }
@@ -1593,12 +1738,12 @@ async function doShuffle(): Promise<void> {
     history = pushHistory(history, result.record);
     current = null; // so showRecord doesn't skip a reshuffled record that is already current
     showRecord(result.record, settings.autoplay);
-    setStatus([digStatus(result.source, result.total), note].filter(Boolean).join(" · "));
+    setStatus([digStatus(result.source, result.total), note, takeLoginNote()].filter(Boolean).join(" · "));
     notedModes.add(mode);
     found = true;
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
-    setStatus([message, note].filter(Boolean).join(" "), true);
+    setStatus([message, note, takeLoginNote()].filter(Boolean).join(" "), true);
     failDigToast(message);
     if (note) notedModes.add(mode);
   } finally {
@@ -1607,6 +1752,13 @@ async function doShuffle(): Promise<void> {
   }
   // After a failed dig, wait for the next press or a filter change: digging ahead would likely fail too.
   if (found) digAhead();
+}
+
+/** The note that the Freesound login is gone, once. */
+function takeLoginNote(): string {
+  const note = loginLostNote;
+  loginLostNote = "";
+  return note;
 }
 
 function goBack(): void {
@@ -1670,7 +1822,7 @@ function firstSettingsField(): HTMLElement {
     if (!settings.sources[source]) continue;
     const missing = setupSteps(source, settings, ytDlpFound, platform).map((g) => g.id);
     if (missing.includes("europeana-key")) return source === "europeanasounds" ? ui.europeanaKeySounds : ui.europeanaKey;
-    if (missing.includes("freesound-key")) return ui.freesoundKey;
+    if (missing.includes("freesound-login")) return pendingLogin ? ui.fsCode : ui.fsLogin;
     if (missing.includes("discogs-token")) return ui.discogsToken;
     if (missing.includes("ytdlp")) return ui.ytDlpPath;
   }
@@ -1819,6 +1971,16 @@ function wire(): void {
     ui.europeanaKey.value = ui.europeanaKeySounds.value;
   });
   onKey(ui.freesoundKey, (v) => (settings.freesoundKey = v));
+  ui.fsLogin.addEventListener("click", () => void startLogin());
+  ui.fsCodeSubmit.addEventListener("click", () => void submitLogin());
+  ui.fsLoginCancel.addEventListener("click", cancelLogin);
+  ui.fsLogout.addEventListener("click", logOut);
+  ui.fsCode.addEventListener("keydown", (event) => {
+    if (event.key !== "Enter") return;
+    event.preventDefault();
+    void submitLogin();
+  });
+  ui.fsOriginals.addEventListener("change", () => (settings.freesoundOriginals = ui.fsOriginals.checked));
   for (const button of ui.settings.querySelectorAll<HTMLButtonElement>("button[data-show]")) {
     const input = $<HTMLInputElement>(button.dataset.show!);
     button.addEventListener("click", (event) => {
@@ -1844,7 +2006,9 @@ function wire(): void {
     if (!action) return;
     event.preventDefault();
     if (action === "cancel") {
-      if (settingsOpen()) toggleSettings(false);
+      // Escape in the Freesound login steps goes back to the button, and Settings stays open.
+      if (settingsOpen() && pendingLogin) cancelLogin();
+      else if (settingsOpen()) toggleSettings(false);
       else close("cancel");
     } else if (action === "shuffle") void doShuffle();
     else if (action === "play") togglePlay();

@@ -12,6 +12,7 @@ import {
   type CrateSource,
   type DialogResult,
   type DigRecord,
+  type FreesoundAuth,
   type Mode,
   type RecordFilters,
   type SavedRecord,
@@ -69,11 +70,22 @@ export function normalizeSettings(value: unknown): Settings {
     discogsToken: str(value.discogsToken, d.discogsToken).trim(),
     europeanaKey: str(value.europeanaKey, d.europeanaKey).trim(),
     freesoundKey: str(value.freesoundKey, d.freesoundKey).trim(),
+    ...freesoundAuthOf(value.freesoundAuth),
+    freesoundOriginals: typeof value.freesoundOriginals === "boolean" ? value.freesoundOriginals : d.freesoundOriginals,
     ytDlpPath: str(value.ytDlpPath, d.ytDlpPath).trim(),
     autoplay: typeof value.autoplay === "boolean" ? value.autoplay : d.autoplay,
     wav: typeof value.wav === "boolean" ? value.wav : d.wav,
     usedThisProject: typeof value.usedThisProject === "boolean" ? value.usedThisProject : d.usedThisProject,
   };
+}
+
+/** `{ freesoundAuth }` from untrusted input when it is a whole login; otherwise nothing. */
+function freesoundAuthOf(value: unknown): { freesoundAuth?: FreesoundAuth } {
+  if (!isObject(value)) return {};
+  const { accessToken, refreshToken, expiresAt, username } = value;
+  if (typeof accessToken !== "string" || !accessToken || typeof refreshToken !== "string" || !refreshToken) return {};
+  if (typeof expiresAt !== "number" || !Number.isFinite(expiresAt)) return {};
+  return { freesoundAuth: { accessToken, refreshToken, expiresAt, username: str(username, "") } };
 }
 
 /** A Discogs genre name as a Records genre: "Funk / Soul" -> "Funk/Soul"; "" if none matches. */
@@ -116,7 +128,7 @@ function oldFilters(value: Obj): { mode: Mode; records: Partial<RecordFilters>; 
 }
 
 const REQUIRED = ["id", "artist", "title", "year", "label", "pageUrl"] as const;
-const OPTIONAL = ["country", "detail", "license", "cover", "audioUrl", "youtubeId", "collection"] as const;
+const OPTIONAL = ["country", "detail", "license", "cover", "audioUrl", "youtubeId", "collection", "fileType"] as const;
 
 function isSource(value: unknown): value is SourceId {
   return SOURCES.includes(value as SourceId);
@@ -132,6 +144,7 @@ export function isDigRecord(value: unknown): value is DigRecord {
   if (!REQUIRED.every((key) => typeof value[key] === "string")) return false;
   if (!OPTIONAL.every((key) => value[key] === undefined || typeof value[key] === "string")) return false;
   if (value.loop !== undefined && typeof value.loop !== "boolean") return false;
+  if (value.fileSize !== undefined && (typeof value.fileSize !== "number" || !Number.isFinite(value.fileSize))) return false;
   return value.source === "discogs" ? Boolean(value.youtubeId) : Boolean(value.audioUrl);
 }
 
@@ -148,6 +161,7 @@ function cleanRecord(record: DigRecord): DigRecord {
   };
   for (const key of OPTIONAL) if (record[key] !== undefined) clean[key] = record[key];
   if (record.loop !== undefined) clean.loop = record.loop;
+  if (record.fileSize !== undefined) clean.fileSize = record.fileSize;
   return clean;
 }
 

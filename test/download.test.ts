@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { audioExtension, downloadRecord, downloadRecordInfo, fileBaseName, parseDuration, type DownloadDeps } from "../src/download.js";
+import { audioExtension, downloadRecord, downloadRecordInfo, downloadSource, fileBaseName, parseDuration, type DownloadDeps } from "../src/download.js";
 import type { DigRecord } from "../src/model.js";
 import type { Run } from "../src/ytdlp.js";
 
@@ -60,9 +60,11 @@ function fakeDeps(overrides: Partial<DownloadDeps> = {}) {
   const writes: { path: string; data: Buffer }[] = [];
   const dirs: string[] = [];
   const fetched: string[] = [];
+  const headers: (Record<string, string> | undefined)[] = [];
   const deps: DownloadDeps = {
-    fetch: async (url) => {
+    fetch: async (url, init) => {
       fetched.push(url);
+      headers.push(init?.headers);
       return { ok: true, status: 200, arrayBuffer: async () => new Uint8Array([1, 2, 3]).buffer };
     },
     writeFile: async (path, data) => void writes.push({ path, data }),
@@ -70,7 +72,7 @@ function fakeDeps(overrides: Partial<DownloadDeps> = {}) {
     ytDlp: null,
     ...overrides,
   };
-  return { deps, writes, dirs, fetched };
+  return { deps, writes, dirs, fetched, headers };
 }
 
 describe("downloadRecord", () => {
@@ -515,5 +517,123 @@ describe("tagging the imported file", () => {
     await expect(downloadRecordInfo(discogs, "/tmp/cd", yt.deps)).resolves.toMatchObject({ path: "/tmp/cd/x.m4a", tagged: true });
     expect(yt.renamed).toEqual([["/tmp/cd/x.tagging.m4a", "/tmp/cd/x.m4a"]]);
     expect(b.calls.find((c) => c.args.includes("copy"))!.args.join(" ")).toContain("comment=https://archive.org/details/78_x · via Discogs · YouTube https://www.youtube.com/watch?v=vid");
+  });
+});
+
+describe("Freesound original files", () => {
+  const sound: DigRecord = {
+    ...archive,
+    source: "freesound",
+    id: "188046",
+    artist: "tapedeck_tom",
+    title: "Old Snare Hit 03",
+    year: "",
+    label: "Freesound",
+    audioUrl: "https://cdn.freesound.org/previews/188/188046_3460474-hq.mp3",
+    fileType: "wav",
+    fileSize: 1000,
+  };
+  const ORIGINAL = "https://freesound.org/apiv2/sounds/188046/download/";
+  const BASE = "/tmp/cd/tapedeck_tom - Old Snare Hit 03";
+  const ok = { ok: true, stdout: "", stderr: "", error: "" };
+  const probe = { ok: false, stdout: "", stderr: "  Duration: 00:00:02.00, start: 0\n", error: "exit 1" };
+
+  function ffRun() {
+    const calls: string[][] = [];
+    const run: Run = async (_cmd, args) => {
+      calls.push(args);
+      return args.includes("-hide_banner") ? probe : ok;
+    };
+    return { run, calls };
+  }
+
+  describe("downloadSource", () => {
+    it("downloads the original with the login when there is one and the type is known", () => {
+      expect(downloadSource(sound, "acc")).toEqual({ url: ORIGINAL, headers: { Authorization: "Bearer acc" }, extension: ".wav", original: true });
+      expect(downloadSource({ ...sound, fileType: "aiff" }, "acc")?.extension).toBe(".aif");
+    });
+    it("downloads the preview without a login, without a type, or for another source", () => {
+      expect(downloadSource(sound, null)).toEqual({ url: sound.audioUrl, original: false });
+      expect(downloadSource({ ...sound, fileType: undefined }, "acc")).toEqual({ url: sound.audioUrl, original: false });
+      expect(downloadSource({ ...sound, fileType: "exe" }, "acc")).toEqual({ url: sound.audioUrl, original: false });
+      expect(downloadSource({ ...sound, source: "archive" }, "acc")).toEqual({ url: sound.audioUrl, original: false });
+    });
+  });
+
+  it("downloads the original WAV with the Bearer header and keeps it as it is", async () => {
+    const { run, calls } = ffRun();
+    const { deps, fetched, headers } = fakeDeps({ freesoundToken: "acc", ffmpeg: "/ff", run });
+    await expect(downloadRecord(sound, "/tmp/cd", deps)).resolves.toBe(`${BASE}.wav`);
+    expect(fetched).toEqual([ORIGINAL]);
+    expect(headers).toEqual([{ Authorization: "Bearer acc" }]);
+    expect(calls).toEqual([]);
+  });
+
+  it("keeps an AIFF original as AIFF, even with Save as WAV on", async () => {
+    const { run, calls } = ffRun();
+    const { deps } = fakeDeps({ freesoundToken: "acc", ffmpeg: "/ff", run });
+    await expect(downloadRecord({ ...sound, fileType: "aif" }, "/tmp/cd", deps)).resolves.toBe(`${BASE}.aif`);
+    expect(calls).toEqual([]);
+  });
+
+  it("converts a FLAC or Ogg original to WAV with Save as WAV on, and keeps it with Save as WAV off", async () => {
+    for (const type of ["flac", "ogg"]) {
+      const on = ffRun();
+      const { deps } = fakeDeps({ freesoundToken: "acc", ffmpeg: "/ff", run: on.run });
+      await expect(downloadRecord({ ...sound, fileType: type }, "/tmp/cd", deps)).resolves.toBe(`${BASE}.wav`);
+      expect(on.calls.at(-1)).toEqual(["-y", "-loglevel", "error", "-i", `${BASE}.${type}`, `${BASE}.wav`]);
+      const off = ffRun();
+      const { deps: offDeps } = fakeDeps({ freesoundToken: "acc", ffmpeg: null, convertFfmpeg: "/ff", run: off.run });
+      await expect(downloadRecord({ ...sound, fileType: type }, "/tmp/cd", offDeps)).resolves.toBe(`${BASE}.${type}`);
+      expect(off.calls).toEqual([]);
+    }
+  });
+
+  it("tags an original it keeps in place, and never fails the import over tagging", async () => {
+    const calls: string[][] = [];
+    const run: Run = async (_cmd, args) => {
+      calls.push(args);
+      return { ok: false, stdout: "", stderr: "can't tag", error: "exit 1" };
+    };
+    const logs: string[] = [];
+    const { deps } = fakeDeps({ freesoundToken: "acc", ffmpeg: "/ff", run, tag: true, rename: async () => {}, remove: async () => {}, log: (m) => logs.push(m) });
+    await expect(downloadRecordInfo({ ...sound, fileType: "aif" }, "/tmp/cd", deps)).resolves.toMatchObject({ path: `${BASE}.aif`, tagged: false });
+    expect(calls[0]).toContain("copy");
+    expect(logs.some((m) => m.includes("importing it untagged"))).toBe(true);
+  });
+
+  it("downloads the preview without a login", async () => {
+    const { deps, fetched, headers } = fakeDeps({ freesoundToken: null });
+    await expect(downloadRecord(sound, "/tmp/cd", deps)).resolves.toBe(`${BASE}.mp3`);
+    expect(fetched).toEqual([sound.audioUrl]);
+    expect(headers).toEqual([undefined]);
+  });
+
+  it("falls back to the preview when the original gives 401, 403 or 404, and logs it", async () => {
+    for (const status of [401, 403, 404]) {
+      const logs: string[] = [];
+      const { deps, fetched, headers } = fakeDeps({
+        freesoundToken: "acc",
+        log: (m) => logs.push(m),
+        fetch: async (url, init) => {
+          fetched.push(url);
+          headers.push(init?.headers);
+          const bad = url === ORIGINAL;
+          return { ok: !bad, status: bad ? status : 200, arrayBuffer: async () => new Uint8Array([1]).buffer };
+        },
+      });
+      await expect(downloadRecord(sound, "/tmp/cd", deps)).resolves.toBe(`${BASE}.mp3`);
+      expect(fetched).toEqual([ORIGINAL, sound.audioUrl]);
+      expect(headers[1]).toBeUndefined();
+      expect(logs).toEqual([`[crate-dig] Freesound original gave HTTP ${status}, downloading the preview instead`]);
+    }
+  });
+
+  it("reports other errors from the original", async () => {
+    const { deps } = fakeDeps({
+      freesoundToken: "acc",
+      fetch: async () => ({ ok: false, status: 500, arrayBuffer: async () => new ArrayBuffer(0) }),
+    });
+    await expect(downloadRecord(sound, "/tmp/cd", deps)).rejects.toThrow("Freesound: HTTP 500");
   });
 });

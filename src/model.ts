@@ -1,7 +1,7 @@
 /** Types shared by the extension (Node) and the dialog page (browser). */
 
 /** Crate Dig's version, as in manifest.json and package.json (a test checks). Wikimedia's Api-User-Agent names it. */
-export const VERSION = "0.1.0";
+export const VERSION = "0.2.0";
 
 /** Where a record came from. Records saved before NASA was dropped are left out when history loads. */
 export type SourceId = "archive" | "europeana" | "discogs" | "freesound" | "wikimedia";
@@ -69,6 +69,10 @@ export interface DigRecord {
   collection?: string;
   /** True when the source says this is a loop (such as a Freesound sound tagged "loop"). Placed warped and looping. */
   loop?: boolean;
+  /** Freesound: the original file's type ("wav", "aif", "flac", "mp3", "ogg", "m4a"), for downloading it when logged in. */
+  fileType?: string;
+  /** Freesound: the original file's size in bytes. */
+  fileSize?: number;
 }
 
 /** archive.org search filters for one crate. */
@@ -169,6 +173,16 @@ export interface SoundFilters {
   license: string;
 }
 
+/** A Freesound login (OAuth2): the tokens, when the access token expires, and the user's name. */
+export interface FreesoundAuth {
+  accessToken: string;
+  refreshToken: string;
+  /** When the access token expires, in milliseconds since 1970. */
+  expiresAt: number;
+  /** The Freesound user name; "" if Freesound didn't say. */
+  username: string;
+}
+
 export interface Settings {
   mode: Mode;
   records: RecordFilters;
@@ -179,8 +193,12 @@ export interface Settings {
   discogsToken: string;
   /** Europeana API key; "" if not set. */
   europeanaKey: string;
-  /** Freesound API key; "" if not set. */
+  /** Freesound API key; "" if not set. Kept as a fallback when logged in. */
   freesoundKey: string;
+  /** The Freesound login, if logged in. Searches then use it instead of the key. */
+  freesoundAuth?: FreesoundAuth;
+  /** When logged in to Freesound: download the original file instead of the MP3 preview. */
+  freesoundOriginals: boolean;
   /** Custom yt-dlp path; "" to look in the usual places. */
   ytDlpPath: string;
   /** Whether a new record starts playing when it loads. */
@@ -285,6 +303,7 @@ export function defaultSettings(): Settings {
     discogsToken: "",
     europeanaKey: "",
     freesoundKey: "",
+    freesoundOriginals: true,
     ytDlpPath: "",
     autoplay: true,
     wav: true,
@@ -294,9 +313,9 @@ export function defaultSettings(): Settings {
 
 /**
  * A fetch the shuffle code can use in the page and in tests. Only what it needs:
- * GET with optional headers, and the JSON body.
+ * GET with optional headers, and the JSON body. The Freesound login also POSTs a form.
  */
 export type Fetch = (
   url: string,
-  init?: { headers?: Record<string, string> },
+  init?: { method?: string; headers?: Record<string, string>; body?: string },
 ) => Promise<{ ok: boolean; status: number; json(): Promise<unknown> }>;

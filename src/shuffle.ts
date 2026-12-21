@@ -3,13 +3,14 @@
  * Runs in the page and in tests.
  */
 
-import type { ArchiveFilters, CrateSource, DigRecord, DiscogsFilters, EuropeanaFilters, Fetch, FreesoundFilters, Settings, WikimediaFilters } from "./model.js";
+import type { ArchiveFilters, CrateSource, DigRecord, DiscogsFilters, EuropeanaFilters, Fetch, FreesoundAuth, FreesoundFilters, Settings, WikimediaFilters } from "./model.js";
 import { archiveSearchUrl, metadataUrl, parseArchiveItem, parseArchiveSearch } from "./sources/archive.js";
 import { MODE_NAMES, MODE_SOURCES, setFilterLabels, sizeKey, SOURCE_LABELS, sourceQuery, takesPart, type SourceQuery } from "./sources/combined.js";
 import { authHeaders, discogsSearchUrl, masterUrl, parseDiscogsMaster, parseDiscogsSearch, pickPage } from "./sources/discogs.js";
 import { europeanaSearchUrl, parseEuropeanaItem, parseEuropeanaSearch } from "./sources/europeana.js";
 import { archiveCrate } from "./sources/filters.js";
 import { freesoundSearchUrl, parseFreesoundSearch, parseFreesoundSound } from "./sources/freesound.js";
+import { bearerHeaders, LOGGED_OUT } from "./sources/freesound-auth.js";
 import { parseWikimediaFile, parseWikimediaSearch, WIKIMEDIA_HEADERS, wikimediaSearchUrl } from "./sources/wikimedia.js";
 
 type Random = () => number;
@@ -28,11 +29,12 @@ export class NoMatchError extends Error {
   }
 }
 
-/** The keys and token the sources need. */
+/** The keys and token the sources need. With a Freesound login, Freesound uses it instead of the key. */
 export interface Keys {
   discogsToken: string;
   europeanaKey: string;
   freesoundKey: string;
+  freesoundAuth?: FreesoundAuth;
 }
 
 /** Items tried per archive.org shuffle before giving up. */
@@ -94,7 +96,7 @@ export async function digSource(query: SourceQuery, keys: Keys, fetch: Fetch, ra
     case "europeana":
       return digEuropeana(query.filters, keys.europeanaKey, fetch, random);
     case "freesound":
-      return digFreesound(query.filters, keys.freesoundKey, fetch, random, known);
+      return digFreesound(query.filters, keys.freesoundKey, fetch, random, known, keys.freesoundAuth?.accessToken);
     case "wikimedia":
       return digWikimedia(query.filters, fetch, random);
     case "archive":
@@ -226,10 +228,23 @@ export async function digEuropeana(filters: EuropeanaFilters, key: string, fetch
   throw new Error("Couldn't find a playable record on Europeana. Dig again.");
 }
 
-export async function digFreesound(filters: FreesoundFilters, key: string, fetch: Fetch, random: Random = Math.random, known?: number): Promise<Dig> {
-  const k = key.trim();
-  if (!k) throw new Error("Add your Freesound API key in Settings (free: freesound.org/apiv2/apply).");
-  const get = (url: string) => getJson(fetch, url, undefined, "Freesound", keyedError("Freesound"));
+/**
+ * With `accessToken` (logged in), searches with it in a Bearer header and no key;
+ * otherwise with the key in the URL. The page refreshes the login before it digs.
+ */
+export async function digFreesound(
+  filters: FreesoundFilters,
+  key: string,
+  fetch: Fetch,
+  random: Random = Math.random,
+  known?: number,
+  accessToken?: string,
+): Promise<Dig> {
+  const k = accessToken ? "" : key.trim();
+  if (!accessToken && !k) throw new Error("Add your Freesound API key in Settings (free: freesound.org/apiv2/apply).");
+  const headers = accessToken ? bearerHeaders(accessToken) : undefined;
+  const httpError = accessToken ? loginError : keyedError("Freesound");
+  const get = (url: string) => getJson(fetch, url, headers, "Freesound", httpError);
 
   const count = known ?? parseFreesoundSearch(await get(freesoundSearchUrl(filters, k, 1, 1))).count;
   if (count <= 0) throw new NoMatchError("No Freesound sounds match these filters.");
@@ -352,6 +367,12 @@ function keyedError(name: string): (status: number) => string {
     if (status === 429) return `${name} rate limit: wait a minute.`;
     return `${name}: HTTP ${status}`;
   };
+}
+
+/** HTTP errors for Freesound with a login. */
+function loginError(status: number): string {
+  if (status === 401 || status === 403) return `Freesound refused the login. ${LOGGED_OUT}`;
+  return keyedError("Freesound")(status);
 }
 
 /** "https://api.discogs.com/x?y" -> "api.discogs.com". No URL class, so it runs anywhere. */

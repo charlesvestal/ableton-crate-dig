@@ -404,6 +404,15 @@
   .source-switch .check .note { color: var(--muted2); font-size: 11px; }
   .source-extra { display: flex; flex-direction: column; gap: 6px; margin-left: 24px; }
   .source-extra .steps { margin-top: 2px; }
+  /* Freesound's login */
+  .fs-block { display: flex; flex-direction: column; gap: 6px; }
+  .login-button {
+    height: 30px; padding: 0 12px; border: none; border-radius: 7px; flex: none;
+    background: var(--accent); color: var(--ink); font-size: 12px; font-weight: 700;
+  }
+  .login-button:hover:not(:disabled) { background: #f0b04e; }
+  .fs-user { font-size: 13px; color: var(--text); }
+  #fs-login-link .copy-chip { max-width: 260px; }
 </style>
 </head>
 <body>
@@ -594,12 +603,34 @@
       <div class="source-switch" data-source="freesound">
         <label class="check"><input type="checkbox" id="source-freesound" /> Freesound <span class="note">Creative Commons sounds</span></label>
         <div class="source-extra">
-          <label class="field-label" for="freesound-key">Freesound API key</label>
-          <span class="settings-row">
-            <input id="freesound-key" type="password" autocomplete="off" spellcheck="false" />
-            <button id="freesound-key-show" class="ghost" data-show="freesound-key">Show</button>
-          </span>
-          <div class="guide" id="guide-freesound-key" data-guide="freesound-key"><ol class="steps"></ol></div>
+          <div id="fs-loggedout" class="fs-block">
+            <span class="settings-row"><button id="fs-login" type="button" class="login-button">Log in with Freesound</button><span class="hint">Gets you the original files, not just MP3 previews.</span></span>
+            <div id="fs-login-steps" class="fs-block hidden">
+              <ol class="steps">
+                <li><span>Copy this login link and open it in your browser: <span id="fs-login-link"></span></span></li>
+                <li><span>Log in, choose Authorize, then paste the code Freesound shows:</span></li>
+              </ol>
+              <span class="settings-row">
+                <input id="fs-code" type="text" autocomplete="off" spellcheck="false" placeholder="Code from Freesound" aria-label="Code from Freesound" />
+                <button id="fs-code-submit" type="button" class="ghost">Log in</button>
+                <button id="fs-login-cancel" type="button" class="ghost">Cancel</button>
+              </span>
+              <span id="fs-login-message" class="hint" role="status" aria-live="polite"></span>
+            </div>
+          </div>
+          <div id="fs-loggedin" class="fs-block hidden">
+            <span class="settings-row"><span id="fs-user" class="fs-user"></span><button id="fs-logout" type="button" class="ghost">Log out</button></span>
+            <label class="check" for="fs-originals"><input id="fs-originals" type="checkbox" /> Download original files</label>
+            <span class="hint">WAV, AIFF, FLAC and so on, as uploaded, instead of the MP3 preview.</span>
+          </div>
+          <div id="fs-key-block" class="fs-block">
+            <label class="field-label" for="freesound-key">Or use an API key</label>
+            <span class="settings-row">
+              <input id="freesound-key" type="password" autocomplete="off" spellcheck="false" />
+              <button id="freesound-key-show" class="ghost" data-show="freesound-key">Show</button>
+            </span>
+            <div class="guide" id="guide-freesound-key" data-guide="freesound-key"><ol class="steps"></ol></div>
+          </div>
         </div>
       </div>
       <div class="source-switch" data-source="archivesfx"><label class="check"><input type="checkbox" id="source-archivesfx" /> Archive sound effects <span class="note">effects &amp; field recordings on archive.org</span></label></div>

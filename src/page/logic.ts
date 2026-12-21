@@ -7,6 +7,7 @@ import {
   type CrateSource,
   type DialogResult,
   type DigRecord,
+  type FreesoundAuth,
   type Mode,
   type Platform,
   type SavedRecord,
@@ -41,7 +42,7 @@ export function previousRecord(history: readonly DigRecord[], current: DigRecord
 /** Part of a setup step: plain text, a link, or a command to type. */
 export type StepPart = string | { text: string; url: string } | { code: string };
 
-export type GuideId = "discogs-token" | "europeana-key" | "freesound-key" | "ytdlp";
+export type GuideId = "discogs-token" | "europeana-key" | "freesound-login" | "freesound-key" | "ytdlp";
 
 /** How to get one thing a source needs. "{here}" in a step is where the key goes. */
 export interface Guide {
@@ -71,9 +72,14 @@ export const GUIDES: Readonly<Record<GuideId, Guide>> = {
       ["Paste the key {here}."],
     ],
   },
+  "freesound-login": {
+    id: "freesound-login",
+    title: "A Freesound login",
+    steps: [["In Settings, under Freesound, click \u201cLog in with Freesound\u201d."]],
+  },
   "freesound-key": {
     id: "freesound-key",
-    title: "A Freesound API key",
+    title: "Or a Freesound API key",
     steps: [
       ["Sign in or create a free account at ", { text: "freesound.org", url: "https://freesound.org/" }, "."],
       ["Go to ", { text: "freesound.org/apiv2/apply", url: "https://freesound.org/apiv2/apply" }, "."],
@@ -182,7 +188,7 @@ export function setupSteps(source: CrateSource, settings: Settings, ytDlpFound: 
       if (!ytDlpFound) guides.push(all.ytdlp);
       break;
     case "freesound":
-      if (!settings.freesoundKey.trim()) guides.push(all["freesound-key"]);
+      if (!settings.freesoundAuth && !settings.freesoundKey.trim()) guides.push(all["freesound-login"], all["freesound-key"]);
       break;
     default:
       break;
@@ -222,6 +228,7 @@ export function setupNote(settings: Settings, ytDlpFound: boolean): string {
   const source = missing[0];
   const name = SOURCE_LABELS[source];
   if (source === "discogs" && settings.discogsToken.trim()) return `${name} is off: install yt-dlp (see Settings).`;
+  if (source === "freesound") return `${name} is off: log in or add a key in Settings.`;
   return `${name} is off: add ${source === "discogs" ? "a token" : "a key"} in Settings.`;
 }
 
@@ -315,6 +322,8 @@ export function buildResult(
     discogsToken: settings.discogsToken.trim(),
     europeanaKey: settings.europeanaKey.trim(),
     freesoundKey: settings.freesoundKey.trim(),
+    ...(settings.freesoundAuth ? { freesoundAuth: { ...settings.freesoundAuth } } : {}),
+    freesoundOriginals: settings.freesoundOriginals,
     ytDlpPath: settings.ytDlpPath.trim(),
     autoplay: settings.autoplay,
     wav: settings.wav,
@@ -359,6 +368,11 @@ export function keyAction(key: string, focus: FocusKind, useEnabled: boolean, di
   return null;
 }
 
+/** "Logged in as tom", or without a name when Freesound didn't give one. */
+export function freesoundLoginText(auth: FreesoundAuth): string {
+  return auth.username ? `Logged in as ${auth.username}` : "Logged in to Freesound";
+}
+
 /** Settings from /state, with defaults for anything missing; old settings load as in the extension. */
 export function loadedSettings(value: unknown): Settings {
   return normalizeSettings(value);
@@ -377,7 +391,8 @@ export function digKey(settings: Settings, available: readonly CrateSource[]): s
   const keys = {
     discogs: available.includes("discogs") ? settings.discogsToken.trim() : "",
     europeana: available.includes("europeana") || available.includes("europeanasounds") ? settings.europeanaKey.trim() : "",
-    freesound: available.includes("freesound") ? settings.freesoundKey.trim() : "",
+    // A refresh changes the tokens but not who is logged in, so it keeps a record dug ahead.
+    freesound: !available.includes("freesound") ? "" : settings.freesoundAuth ? `login:${settings.freesoundAuth.username}` : settings.freesoundKey.trim(),
   };
   return JSON.stringify([crateKey(settings), [...available], keys]);
 }

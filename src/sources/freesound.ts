@@ -4,11 +4,15 @@ import type { DigRecord, FreesoundFilters } from "../model.js";
 import { licenseName } from "./license.js";
 
 const SEARCH = "https://freesound.org/apiv2/search/text/";
-const FIELDS = "id,name,username,license,duration,previews,images,url,tags";
+const FIELDS = "id,name,username,license,duration,previews,images,url,tags,type,filesize";
+const SOUNDS = "https://freesound.org/apiv2/sounds/";
 /** Previews in order of preference. They are public: fetching them needs no token. */
 const PREVIEWS = ["preview-hq-mp3", "preview-lq-mp3", "preview-hq-ogg", "preview-lq-ogg"];
 
-/** search/text URL. `page` counts from 1. The key goes in the `token` parameter. */
+/**
+ * search/text URL. `page` counts from 1. The key goes in the `token` parameter; with no key
+ * (logged in), it is left out and the login goes in the Authorization header.
+ */
 export function freesoundSearchUrl(
   filters: FreesoundFilters,
   key: string,
@@ -24,7 +28,7 @@ export function freesoundSearchUrl(
   if (filter.length) params.push(["filter", filter.join(" ")]);
   params.push(["fields", FIELDS], ["page_size", String(pageSize)], ["page", String(page)]);
   if (sort) params.push(["sort", sort]);
-  params.push(["token", key]);
+  if (key) params.push(["token", key]);
   return `${SEARCH}?${params.map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join("&")}`;
 }
 
@@ -68,9 +72,32 @@ export function parseFreesoundSound(json: unknown): DigRecord | null {
     audioUrl,
   };
   if (cover) record.cover = cover;
+  const type = str(s.type).trim().toLowerCase();
+  if (type) record.fileType = type;
+  if (typeof s.filesize === "number" && Number.isFinite(s.filesize)) record.fileSize = s.filesize;
   const tags = Array.isArray(s.tags) ? s.tags : [];
   if (tags.some((t) => typeof t === "string" && t.toLowerCase() === "loop")) record.loop = true;
   return record;
+}
+
+/** Where a logged-in user downloads a sound's original file. Freesound redirects to the file. */
+export function freesoundOriginalUrl(id: string): string {
+  return `${SOUNDS}${encodeURIComponent(id)}/download/`;
+}
+
+const ORIGINAL_EXTENSIONS: Record<string, string> = {
+  wav: ".wav",
+  aif: ".aif",
+  aiff: ".aif",
+  flac: ".flac",
+  mp3: ".mp3",
+  ogg: ".ogg",
+  m4a: ".m4a",
+};
+
+/** The file extension for a sound's `type`, or null for a type Crate Dig doesn't download. */
+export function originalExtension(type: string | undefined): string | null {
+  return ORIGINAL_EXTENSIONS[(type ?? "").trim().toLowerCase()] ?? null;
 }
 
 function obj(v: unknown): Record<string, unknown> {

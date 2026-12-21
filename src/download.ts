@@ -1,6 +1,8 @@
 import { mkdir as fsMkdir, rename as fsRename, rm as fsRm, writeFile as fsWriteFile } from "node:fs/promises";
 import { metadataArgs } from "./metadata.js";
 import type { DigRecord } from "./model.js";
+import { freesoundOriginalUrl, originalExtension } from "./sources/freesound.js";
+import { bearerHeaders } from "./sources/freesound-auth.js";
 import { downloadYouTube, execRun, platformTools, type Run } from "./ytdlp.js";
 
 const MAX_NAME = 120;
@@ -69,7 +71,7 @@ const SOURCE_NAMES: Record<DigRecord["source"], string> = {
 const NEEDS_CONVERSION: Record<string, string> = { ".opus": "Opus", ".webm": "WebM" };
 
 export interface DownloadDeps {
-  fetch: (url: string) => Promise<{
+  fetch: (url: string, init?: { headers?: Record<string, string> }) => Promise<{
     ok: boolean;
     status: number;
     headers?: { get(name: string): string | null };
@@ -100,6 +102,11 @@ export interface DownloadDeps {
   log?: (message: string) => void;
   /** Node's platform name ("darwin", "win32"), for paths and messages; defaults to this computer's. */
   platform?: string;
+  /**
+   * The Freesound login's access token, when logged in with Download original files on:
+   * Freesound records then download the original file instead of the preview.
+   */
+  freesoundToken?: string | null;
 }
 
 /**
@@ -108,7 +115,8 @@ export interface DownloadDeps {
  */
 export function realDownloadDeps(ytDlp: string | null, ffmpeg: string | null = null, convertFfmpeg: string | null = ffmpeg): DownloadDeps {
   return {
-    fetch: (url) => fetch(url),
+    // fetch follows Freesound's redirect to the file, and drops the Authorization header if it goes to another host.
+    fetch: (url, init) => fetch(url, init),
     writeFile: (path, data) => fsWriteFile(path, data),
     mkdir: async (path) => void (await fsMkdir(path, { recursive: true })),
     ytDlp,
@@ -183,6 +191,31 @@ async function tagInPlace(path: string, record: DigRecord, deps: DownloadDeps): 
   }
 }
 
+/** Where a record's audio comes from: a URL, its headers, and the extension when the URL doesn't give it. */
+export interface DownloadSource {
+  url: string;
+  headers?: Record<string, string>;
+  extension?: string;
+  /** A Freesound original (downloaded with the login), rather than the preview or a public file. */
+  original: boolean;
+}
+
+/**
+ * The file to download for a record that isn't from Discogs. A Freesound record, with a
+ * login token and a file type Crate Dig knows, comes from its original file; anything else
+ * from its audio URL.
+ */
+export function downloadSource(record: DigRecord, freesoundToken: string | null | undefined): DownloadSource {
+  const extension = record.source === "freesound" && freesoundToken ? originalExtension(record.fileType) : null;
+  if (extension && freesoundToken) {
+    return { url: freesoundOriginalUrl(record.id), headers: bearerHeaders(freesoundToken), extension, original: true };
+  }
+  return { url: record.audioUrl ?? "", original: false };
+}
+
+/** Statuses on which a Freesound original falls back to the preview: the login or the file isn't there. */
+const ORIGINAL_FALLBACK = [401, 403, 404];
+
 /** Downloads the audio, converting it to WAV when it should, with the tags when `deps.tag`. */
 async function fetchAudio(record: DigRecord, folder: string, deps: DownloadDeps): Promise<Fetched> {
   const tags = deps.tag ? metadataArgs(record) : [];
@@ -193,11 +226,17 @@ async function fetchAudio(record: DigRecord, folder: string, deps: DownloadDeps)
     const name = SOURCE_NAMES[record.source];
     if (!record.audioUrl) throw new Error(`${name}: the record has no audio file`);
     await deps.mkdir(folder);
-    const res = await deps.fetch(record.audioUrl);
+    let source = downloadSource(record, deps.freesoundToken);
+    let res = await deps.fetch(source.url, source.headers ? { headers: source.headers } : undefined);
+    if (source.original && ORIGINAL_FALLBACK.includes(res.status)) {
+      (deps.log ?? (() => {}))(`[crate-dig] Freesound original gave HTTP ${res.status}, downloading the preview instead`);
+      source = downloadSource(record, null);
+      res = await deps.fetch(source.url);
+    }
     if (!res.ok) throw new Error(`${name}: HTTP ${res.status}`);
     const type = res.headers?.get("content-type") ?? null;
     if (type && /^text\/html\b/i.test(type)) throw new Error(`${name}: the link gave a web page, not audio`);
-    const extension = audioExtension(record.audioUrl, type);
+    const extension = source.extension ?? audioExtension(source.url, type);
     const format = NEEDS_CONVERSION[extension];
     const converter = deps.convertFfmpeg ?? deps.ffmpeg ?? null;
     if (format && !converter) {
@@ -244,7 +283,8 @@ export function parseDuration(text: string): number | null {
  * -metadata arguments) go into the WAV in the same run.
  */
 async function toWav(path: string, deps: DownloadDeps, tags: string[] = []): Promise<Fetched> {
-  if (!deps.ffmpeg || /\.wav$/i.test(path)) return { path };
+  // WAV and AIFF are already uncompressed: Live loads them as fast as a WAV.
+  if (!deps.ffmpeg || /\.(wav|aiff?)$/i.test(path)) return { path };
   const run = deps.run ?? execRun;
   const seconds = await readDuration(path, deps.ffmpeg, run);
   if (seconds !== null && seconds >= WAV_MAX_SECONDS) return { path, seconds };
