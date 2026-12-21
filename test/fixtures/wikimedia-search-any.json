@@ -1,0 +1,200 @@
+{
+    "batchcomplete": true,
+    "continue": {
+        "gsroffset": 5,
+        "continue": "gsroffset||"
+    },
+    "query": {
+        "searchinfo": {
+            "totalhits": 230153
+        },
+        "pages": [
+            {
+                "pageid": 3434737,
+                "ns": 6,
+                "title": "File:Wolfgang Amadeus Mozart - rondo no. 3 in a minor, k. 511.ogg",
+                "index": 1,
+                "imagerepository": "local",
+                "imageinfo": [
+                    {
+                        "size": 12145854,
+                        "width": 0,
+                        "height": 0,
+                        "duration": 624.744,
+                        "url": "https://upload.wikimedia.org/wikipedia/commons/b/bb/Wolfgang_Amadeus_Mozart_-_rondo_no._3_in_a_minor%2C_k._511.ogg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+                        "descriptionurl": "https://commons.wikimedia.org/wiki/File:Wolfgang_Amadeus_Mozart_-_rondo_no._3_in_a_minor,_k._511.ogg",
+                        "descriptionshorturl": "https://commons.wikimedia.org/wiki/Special:Redirect/page/3434737",
+                        "extmetadata": {
+                            "ObjectName": {
+                                "value": "Wolfgang Amadeus Mozart - rondo no. 3 in a minor, k. 511",
+                                "source": "mediawiki-metadata"
+                            },
+                            "ImageDescription": {
+                                "value": "<p>Public domain music from musopen.com\n</p><p><i>Q: What restrictions are there for the music downloaded from this site, can I edit it? Share it? Use it for a film project? A: The music on this site is given a public domain license, therefore, there are technically no restrictions on what you do with it. We do ask, out of courtesy, two things. One, that you do not directly sell our recordings for profit, as a great amount of work has been donated to this project, and for the benefit of the public, not profit. Two, we ask that any commerical or derived works attribute Musopen somewhere, to give credit to this project. And for all the film students emailing, yes you may use it in your film, you can then sell the film, containing our music. It's in the public domain afterall. </i> -- <a rel=\"nofollow\" class=\"external free\" href=\"http://www.musopen.com/faq.html\">http://www.musopen.com/faq.html</a>\n</p>\nMusopen has requested in-line attribution in any article this file is used in.",
+                                "source": "commons-desc-page"
+                            },
+                            "Artist": {
+                                "value": "<bdi><a href=\"https://en.wikipedia.org/wiki/en:Wolfgang_Amadeus_Mozart\" class=\"extiw\" title=\"w:en:Wolfgang Amadeus Mozart\"><span title=\"Austrian composer of the Classical period (1756\u20131791)\">Wolfgang Amadeus Mozart</span></a></bdi>",
+                                "source": "commons-desc-page"
+                            },
+                            "LicenseShortName": {
+                                "value": "Public domain",
+                                "source": "commons-desc-page",
+                                "hidden": ""
+                            }
+                        },
+                        "mime": "application/ogg"
+                    }
+                ]
+            },
+            {
+                "pageid": 10671936,
+                "ns": 6,
+                "title": "File:Nocturne in D-flat Major, Op. 27, No. 2 xo.ogg",
+                "index": 2,
+                "imagerepository": "local",
+                "imageinfo": [
+                    {
+                        "size": 15252599,
+                        "width": 0,
+                        "height": 0,
+                        "duration": 358.0517006802721,
+                        "url": "https://upload.wikimedia.org/wikipedia/commons/1/16/Nocturne_in_D-flat_Major%2C_Op._27%2C_No._2_xo.ogg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+                        "descriptionurl": "https://commons.wikimedia.org/wiki/File:Nocturne_in_D-flat_Major,_Op._27,_No._2_xo.ogg",
+                        "descriptionshorturl": "https://commons.wikimedia.org/wiki/Special:Redirect/page/10671936",
+                        "extmetadata": {
+                            "ObjectName": {
+                                "value": "Nocturne in D-flat Major, Op. 27, No. 2 xo",
+                                "source": "mediawiki-metadata"
+                            },
+                            "ImageDescription": {
+                                "value": "Nocturne in D-flat Major, Op. 27, No. 2",
+                                "source": "commons-desc-page"
+                            },
+                            "DateTimeOriginal": {
+                                "value": "2005-12-15",
+                                "source": "commons-desc-page"
+                            },
+                            "Artist": {
+                                "value": "<a rel=\"nofollow\" class=\"external free\" href=\"http://www.mutopiaproject.org/\">http://www.mutopiaproject.org/</a>",
+                                "source": "commons-desc-page"
+                            },
+                            "LicenseShortName": {
+                                "value": "Attribution",
+                                "source": "commons-desc-page",
+                                "hidden": ""
+                            }
+                        },
+                        "mime": "application/ogg"
+                    }
+                ]
+            },
+            {
+                "pageid": 43992002,
+                "ns": 6,
+                "title": "File:Fundaci\u00f3n Joaqu\u00edn D\u00edaz - ATO 00446 09 - Despedida de la Virgen.ogg",
+                "index": 3,
+                "imagerepository": "local",
+                "imageinfo": [
+                    {
+                        "size": 893558,
+                        "width": 0,
+                        "height": 0,
+                        "duration": 111.06104308390023,
+                        "url": "https://upload.wikimedia.org/wikipedia/commons/c/c0/Fundaci%C3%B3n_Joaqu%C3%ADn_D%C3%ADaz_-_ATO_00446_09_-_Despedida_de_la_Virgen.ogg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+                        "descriptionurl": "https://commons.wikimedia.org/wiki/File:Fundaci%C3%B3n_Joaqu%C3%ADn_D%C3%ADaz_-_ATO_00446_09_-_Despedida_de_la_Virgen.ogg",
+                        "descriptionshorturl": "https://commons.wikimedia.org/wiki/Special:Redirect/page/43992002",
+                        "extmetadata": {
+                            "ObjectName": {
+                                "value": "<span class=\"fn\">\nDespedida de la Virgen</span>",
+                                "source": "commons-desc-page"
+                            },
+                            "LicenseShortName": {
+                                "value": "CC BY-SA 3.0",
+                                "source": "commons-desc-page",
+                                "hidden": ""
+                            },
+                            "LicenseUrl": {
+                                "value": "https://creativecommons.org/licenses/by-sa/3.0",
+                                "source": "commons-desc-page"
+                            }
+                        },
+                        "mime": "application/ogg"
+                    }
+                ]
+            },
+            {
+                "pageid": 44068804,
+                "ns": 6,
+                "title": "File:Fundaci\u00f3n Joaqu\u00edn D\u00edaz - ATO 00607 73.ogg",
+                "index": 4,
+                "imagerepository": "local",
+                "imageinfo": [
+                    {
+                        "size": 149652,
+                        "width": 0,
+                        "height": 0,
+                        "duration": 24.33451247165533,
+                        "url": "https://upload.wikimedia.org/wikipedia/commons/7/78/Fundaci%C3%B3n_Joaqu%C3%ADn_D%C3%ADaz_-_ATO_00607_73.ogg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+                        "descriptionurl": "https://commons.wikimedia.org/wiki/File:Fundaci%C3%B3n_Joaqu%C3%ADn_D%C3%ADaz_-_ATO_00607_73.ogg",
+                        "descriptionshorturl": "https://commons.wikimedia.org/wiki/Special:Redirect/page/44068804",
+                        "extmetadata": {
+                            "ObjectName": {
+                                "value": "Fundaci\u00f3n Joaqu\u00edn D\u00edaz - ATO 00607 73",
+                                "source": "mediawiki-metadata"
+                            },
+                            "LicenseShortName": {
+                                "value": "CC BY-SA 3.0",
+                                "source": "commons-desc-page",
+                                "hidden": ""
+                            },
+                            "LicenseUrl": {
+                                "value": "https://creativecommons.org/licenses/by-sa/3.0",
+                                "source": "commons-desc-page"
+                            }
+                        },
+                        "mime": "application/ogg"
+                    }
+                ]
+            },
+            {
+                "pageid": 193694450,
+                "ns": 6,
+                "title": "File:Remarks by President Ronald Reagan at photo op session with the Reverend and Mrs. Billy Graham. Diplomatic Room. - DPLA - 9a2ee37bbf425e1a45b40d635d23e47d.mp3",
+                "index": 5,
+                "imagerepository": "local",
+                "imageinfo": [
+                    {
+                        "size": 1196703,
+                        "width": 0,
+                        "height": 0,
+                        "duration": 74.6659375,
+                        "url": "https://upload.wikimedia.org/wikipedia/commons/5/55/Remarks_by_President_Ronald_Reagan_at_photo_op_session_with_the_Reverend_and_Mrs._Billy_Graham._Diplomatic_Room._-_DPLA_-_9a2ee37bbf425e1a45b40d635d23e47d.mp3?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+                        "descriptionurl": "https://commons.wikimedia.org/wiki/File:Remarks_by_President_Ronald_Reagan_at_photo_op_session_with_the_Reverend_and_Mrs._Billy_Graham._Diplomatic_Room._-_DPLA_-_9a2ee37bbf425e1a45b40d635d23e47d.mp3",
+                        "descriptionshorturl": "https://commons.wikimedia.org/wiki/Special:Redirect/page/193694450",
+                        "extmetadata": {
+                            "ObjectName": {
+                                "value": "Remarks by President Ronald Reagan at photo op session with the Reverend and Mrs. Billy Graham. Diplomatic Room. - DPLA - 9a2ee37bbf425e1a45b40d635d23e47d",
+                                "source": "mediawiki-metadata"
+                            },
+                            "Artist": {
+                                "value": "Department of Defense. Defense Communications Agency. White House Communications Agency. 1962-6/25/1991",
+                                "source": "commons-desc-page"
+                            },
+                            "DateTimeOriginal": {
+                                "value": "18 July 1981",
+                                "source": "commons-desc-page"
+                            },
+                            "LicenseShortName": {
+                                "value": "Public domain",
+                                "source": "commons-desc-page",
+                                "hidden": ""
+                            }
+                        },
+                        "mime": "audio/mpeg"
+                    }
+                ]
+            }
+        ]
+    }
+}

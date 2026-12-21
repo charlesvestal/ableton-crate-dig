@@ -1,0 +1,271 @@
+import { mkdir as fsMkdir, rename as fsRename, rm as fsRm, writeFile as fsWriteFile } from "node:fs/promises";
+import { metadataArgs } from "./metadata.js";
+import type { DigRecord } from "./model.js";
+import { downloadYouTube, execRun, platformTools, type Run } from "./ytdlp.js";
+
+const MAX_NAME = 120;
+
+/** Names Windows reserves for devices, alone or before a dot ("NUL.mp3" is NUL too). */
+const RESERVED = /^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?=$|\.)/i;
+
+/**
+ * "Artist - Title", safe as a file name on macOS and Windows: no path or shell-special
+ * characters, no leading dot, no trailing dots or spaces (Windows strips them), "-"
+ * after a name Windows reserves (CON, NUL, COM1 and so on), at most 120 characters.
+ */
+export function fileBaseName(record: DigRecord): string {
+  const joined = [record.artist, record.title].map((part) => part.trim()).filter(Boolean).join(" - ");
+  const name = joined
+    .replace(/[/\\:*?"<>|\u0000-\u001f\u007f]/g, "-")
+    .replace(/\s+/g, " ")
+    .replace(/^[.\s]+/, "")
+    .slice(0, MAX_NAME)
+    .replace(/[.\s]+$/, "")
+    .replace(RESERVED, "$1-");
+  return name || "Record";
+}
+
+/** File extensions we keep from an audio URL's path, and those we rename (".oga" is Ogg audio). */
+const URL_EXTENSIONS = [".mp3", ".ogg", ".wav", ".flac", ".aif", ".aiff", ".m4a", ".opus", ".webm"];
+const URL_RENAMES: Record<string, string> = { ".oga": ".ogg" };
+const TYPE_EXTENSIONS: Record<string, string> = {
+  "audio/mp4": ".m4a",
+  "audio/x-m4a": ".m4a",
+  "audio/webm": ".webm",
+  "audio/opus": ".opus",
+  "audio/mpeg": ".mp3",
+  "audio/mp3": ".mp3",
+  "audio/ogg": ".ogg",
+  "application/ogg": ".ogg",
+  "audio/wav": ".wav",
+  "audio/x-wav": ".wav",
+  "audio/wave": ".wav",
+  "audio/vnd.wave": ".wav",
+  "audio/flac": ".flac",
+  "audio/x-flac": ".flac",
+  "audio/aiff": ".aif",
+  "audio/x-aiff": ".aif",
+};
+
+/** The extension from the URL's path, else from the content type, else ".mp3". */
+export function audioExtension(url: string, contentType: string | null | undefined): string {
+  const path = url.split(/[?#]/, 1)[0];
+  const fromPath = /\.[a-z0-9]+$/i.exec(path)?.[0].toLowerCase();
+  if (fromPath && URL_EXTENSIONS.includes(fromPath)) return fromPath;
+  if (fromPath && URL_RENAMES[fromPath]) return URL_RENAMES[fromPath];
+  const type = (contentType ?? "").split(";")[0].trim().toLowerCase();
+  return TYPE_EXTENSIONS[type] ?? ".mp3";
+}
+
+const SOURCE_NAMES: Record<DigRecord["source"], string> = {
+  archive: "archive.org",
+  europeana: "Europeana",
+  discogs: "Discogs",
+  freesound: "Freesound",
+  wikimedia: "Wikimedia Commons",
+};
+
+/** Formats Live can't open, by extension, and their names: they are always converted to WAV. */
+const NEEDS_CONVERSION: Record<string, string> = { ".opus": "Opus", ".webm": "WebM" };
+
+export interface DownloadDeps {
+  fetch: (url: string) => Promise<{
+    ok: boolean;
+    status: number;
+    headers?: { get(name: string): string | null };
+    arrayBuffer(): Promise<ArrayBuffer>;
+  }>;
+  writeFile: (path: string, data: Buffer) => Promise<void>;
+  mkdir: (path: string) => Promise<void>;
+  /** yt-dlp's path, or null if it was not found. */
+  ytDlp: string | null;
+  /** ffmpeg's path, or null: with it, downloads under 10 minutes are turned into WAV files. */
+  ffmpeg?: string | null;
+  /**
+   * ffmpeg's path for files Live can't open (Opus, WebM), even with Save as WAV off.
+   * Defaults to `ffmpeg`.
+   */
+  convertFfmpeg?: string | null;
+  run?: Run;
+  /**
+   * Write the record's source into the file's tags (title, artist, year, label, page,
+   * licence) with ffmpeg, when there is one. Tagging never stops a download.
+   */
+  tag?: boolean;
+  /** Moves a file over another; defaults to fs.rename. */
+  rename?: (from: string, to: string) => Promise<void>;
+  /** Deletes a file if it is there; defaults to fs.rm with force. */
+  remove?: (path: string) => Promise<void>;
+  /** Where tagging failures go. */
+  log?: (message: string) => void;
+  /** Node's platform name ("darwin", "win32"), for paths and messages; defaults to this computer's. */
+  platform?: string;
+}
+
+/**
+ * The real file system and network, with the given yt-dlp path. `ffmpeg` makes WAV files
+ * (Save as WAV); `convertFfmpeg` converts formats Live can't open.
+ */
+export function realDownloadDeps(ytDlp: string | null, ffmpeg: string | null = null, convertFfmpeg: string | null = ffmpeg): DownloadDeps {
+  return {
+    fetch: (url) => fetch(url),
+    writeFile: (path, data) => fsWriteFile(path, data),
+    mkdir: async (path) => void (await fsMkdir(path, { recursive: true })),
+    ytDlp,
+    ffmpeg,
+    convertFfmpeg,
+    run: execRun,
+    tag: true,
+  };
+}
+
+/** A downloaded file and its duration in seconds, or null when it couldn't be read. */
+export interface Downloaded {
+  path: string;
+  seconds: number | null;
+  /** Whether the record's source was written into the file's tags. */
+  tagged: boolean;
+}
+
+/** Downloads a record's audio into `folder` and returns the file path. */
+export async function downloadRecord(record: DigRecord, folder: string, deps: DownloadDeps): Promise<string> {
+  return (await download(record, folder, deps)).path;
+}
+
+/**
+ * Downloads like `downloadRecord`, and also returns the duration, read with ffmpeg
+ * (either the Save as WAV or the converting one). Null without ffmpeg.
+ */
+export async function downloadRecordInfo(record: DigRecord, folder: string, deps: DownloadDeps): Promise<Downloaded> {
+  const { path, seconds, tagged } = await download(record, folder, deps);
+  if (seconds !== undefined) return { path, seconds, tagged };
+  const ffmpeg = deps.ffmpeg ?? deps.convertFfmpeg ?? null;
+  return { path, seconds: ffmpeg ? await readDuration(path, ffmpeg, deps.run ?? execRun) : null, tagged };
+}
+
+/** A file on the way, its duration if it was read (undefined if it wasn't), and whether it is tagged yet. */
+type Fetched = { path: string; seconds?: number | null; tagged?: boolean };
+
+/** The file, its duration if it was read on the way, and whether it was tagged. */
+async function download(record: DigRecord, folder: string, deps: DownloadDeps): Promise<Fetched & { tagged: boolean }> {
+  const file = await fetchAudio(record, folder, deps);
+  if (file.tagged || !deps.tag) return { ...file, tagged: Boolean(file.tagged) };
+  return { ...file, tagged: await tagInPlace(file.path, record, deps) };
+}
+
+/** The ffmpeg that tags files: either one. */
+function tagFfmpeg(deps: DownloadDeps): string | null {
+  return deps.convertFfmpeg ?? deps.ffmpeg ?? null;
+}
+
+/**
+ * Writes the record's tags into `path` with a stream copy (no re-encoding) to a temp file
+ * next to it, then renames that over it. On any failure, removes the temp file, logs, and
+ * leaves the file untagged. Returns whether it tagged it.
+ */
+async function tagInPlace(path: string, record: DigRecord, deps: DownloadDeps): Promise<boolean> {
+  const ffmpeg = tagFfmpeg(deps);
+  if (!ffmpeg) return false;
+  const temp = path.replace(/(\.[^./\\]+)?$/, (ext) => `.tagging${ext}`);
+  const remove = deps.remove ?? ((p: string) => fsRm(p, { force: true }));
+  const log = deps.log ?? (() => {});
+  try {
+    // Audio streams only: a cover image some formats can't hold would make the copy fail.
+    const args = ["-y", "-loglevel", "error", "-i", path, "-map", "0:a", "-c", "copy", "-map_metadata", "0", ...metadataArgs(record), temp];
+    const result = await (deps.run ?? execRun)(ffmpeg, args, 120_000);
+    if (!result.ok) throw new Error(result.stderr.trim().split("\n").pop() || result.error);
+    await (deps.rename ?? fsRename)(temp, path);
+    return true;
+  } catch (error) {
+    await remove(temp).catch(() => undefined);
+    log(`[crate-dig] couldn't tag ${path}, importing it untagged: ${error instanceof Error ? error.message : String(error)}`);
+    return false;
+  }
+}
+
+/** Downloads the audio, converting it to WAV when it should, with the tags when `deps.tag`. */
+async function fetchAudio(record: DigRecord, folder: string, deps: DownloadDeps): Promise<Fetched> {
+  const tags = deps.tag ? metadataArgs(record) : [];
+  const base = fileBaseName(record);
+  const platform = deps.platform ?? process.platform;
+  const { join } = platformTools(platform).path;
+  if (record.source !== "discogs") {
+    const name = SOURCE_NAMES[record.source];
+    if (!record.audioUrl) throw new Error(`${name}: the record has no audio file`);
+    await deps.mkdir(folder);
+    const res = await deps.fetch(record.audioUrl);
+    if (!res.ok) throw new Error(`${name}: HTTP ${res.status}`);
+    const type = res.headers?.get("content-type") ?? null;
+    if (type && /^text\/html\b/i.test(type)) throw new Error(`${name}: the link gave a web page, not audio`);
+    const extension = audioExtension(record.audioUrl, type);
+    const format = NEEDS_CONVERSION[extension];
+    const converter = deps.convertFfmpeg ?? deps.ffmpeg ?? null;
+    if (format && !converter) {
+      const install = platform === "win32" ? "winget install Gyan.FFmpeg (then restart Live)" : "brew install ffmpeg";
+      throw new Error(`Live can't open this ${format} file. Install ffmpeg to convert it: ${install}`);
+    }
+    const path = join(folder, `${base}${extension}`);
+    await deps.writeFile(path, Buffer.from(await res.arrayBuffer()));
+    if (format) {
+      const wav = await convertToWav(path, converter!, deps.run ?? execRun, tags);
+      if (!wav) throw new Error(`Couldn't convert this ${format} file for Live.`);
+      return { path: wav, tagged: tags.length > 0 };
+    }
+    return toWav(path, deps, tags);
+  }
+  if (!record.youtubeId) throw new Error("Discogs: the record has no YouTube video");
+  if (!deps.ytDlp) {
+    const install = platform === "win32" ? "winget install yt-dlp.yt-dlp (then restart Live)" : "brew install yt-dlp";
+    throw new Error(`yt-dlp not found. Install it with: ${install}`);
+  }
+  await deps.mkdir(folder);
+  const path = await downloadYouTube(deps.ytDlp, record.youtubeId, folder, base, deps.run ?? execRun, undefined, platform);
+  return toWav(path, deps, tags);
+}
+
+/** Recordings this long or longer stay MP3 or M4A: as WAV they would take about 10 MB a minute in the project. */
+export const WAV_MAX_SECONDS = 600;
+
+/**
+ * The duration in seconds from ffmpeg's "Duration: HH:MM:SS.xx" line, or null if there is
+ * none or it says N/A.
+ */
+export function parseDuration(text: string): number | null {
+  const m = /Duration:\s*(\d+):(\d{2}):(\d{2}(?:\.\d+)?)/.exec(text);
+  if (!m) return null;
+  return Number(m[1]) * 3600 + Number(m[2]) * 60 + Number(m[3]);
+}
+
+/**
+ * Converts the file to WAV next to it when ffmpeg is there and the recording is under 10
+ * minutes: Live loads a WAV about twice as fast as an MP3 or M4A, since it skips decoding.
+ * A longer recording stays as it is, to keep projects smaller. If the duration can't be
+ * read, it is converted. Keeps the original if the conversion fails. `tags` (ffmpeg
+ * -metadata arguments) go into the WAV in the same run.
+ */
+async function toWav(path: string, deps: DownloadDeps, tags: string[] = []): Promise<Fetched> {
+  if (!deps.ffmpeg || /\.wav$/i.test(path)) return { path };
+  const run = deps.run ?? execRun;
+  const seconds = await readDuration(path, deps.ffmpeg, run);
+  if (seconds !== null && seconds >= WAV_MAX_SECONDS) return { path, seconds };
+  const wav = await convertToWav(path, deps.ffmpeg, run, tags);
+  return wav ? { path: wav, seconds, tagged: tags.length > 0 } : { path, seconds };
+}
+
+/** The file's duration in seconds, or null if ffmpeg can't read it. */
+async function readDuration(path: string, ffmpeg: string, run: Run): Promise<number | null> {
+  // With no output file, ffmpeg exits with an error, but first prints the input's details.
+  const probe = await run(ffmpeg, ["-hide_banner", "-i", path], 30_000);
+  return parseDuration(probe.stderr);
+}
+
+/**
+ * Converts the file to WAV next to it, with `tags` (-metadata arguments: WAV keeps them in
+ * a LIST/INFO chunk); the WAV's path, or null if ffmpeg failed.
+ */
+async function convertToWav(path: string, ffmpeg: string, run: Run, tags: string[] = []): Promise<string | null> {
+  const wav = path.replace(/\.[^./\\]+$/, ".wav");
+  const result = await run(ffmpeg, ["-y", "-loglevel", "error", "-i", path, ...tags, wav], 120_000);
+  return result.ok ? wav : null;
+}
+

@@ -1,0 +1,259 @@
+{
+    "alternate_locations": {
+        "servers": [
+            {
+                "server": "dn721901.ca.archive.org",
+                "dir": "/0/items/b2beb225-4503-4e57-b522-7706550c4ad9"
+            }
+        ],
+        "workable": [
+            {
+                "server": "dn721901.ca.archive.org",
+                "dir": "/0/items/b2beb225-4503-4e57-b522-7706550c4ad9"
+            }
+        ]
+    },
+    "created": 1797844408,
+    "d1": "ia600103.us.archive.org",
+    "d2": "ia800103.us.archive.org",
+    "dir": "/21/items/b2beb225-4503-4e57-b522-7706550c4ad9",
+    "files": [
+        {
+            "name": "351df0a17c6c5417dbfe5bb63bdacefc7dc48a3be59f85a1263caa1f81ca504c.afpk",
+            "source": "derivative",
+            "format": "Columbia Peaks",
+            "original": "351df0a17c6c5417dbfe5bb63bdacefc7dc48a3be59f85a1263caa1f81ca504c.mp3",
+            "mtime": "1795869963",
+            "size": "218624",
+            "md5": "04f1925b5f848aadb5fceb5ecf0d091c",
+            "crc32": "aba01399",
+            "sha1": "3db6f77584031579b2ca2a99ebb9dc1088ebe526"
+        },
+        {
+            "name": "351df0a17c6c5417dbfe5bb63bdacefc7dc48a3be59f85a1263caa1f81ca504c.mp3",
+            "source": "original",
+            "mtime": "1793254432",
+            "size": "4636524",
+            "md5": "02303cb967dd80e8764e66b506171bad",
+            "crc32": "20637904",
+            "sha1": "80c40d422544e1f6b308f9965649ee8ab979e053",
+            "format": "VBR MP3",
+            "length": "1155.67",
+            "title": "Theater Five_64-08-28_(020)_Incident At Apogee",
+            "creator": "Theater Five",
+            "album": "Theater Five",
+            "track": "01",
+            "artist": "Theater Five",
+            "genre": "Old Time Radio",
+            "comment": "Mysteryshows.com for more great shows!"
+        },
+        {
+            "name": "351df0a17c6c5417dbfe5bb63bdacefc7dc48a3be59f85a1263caa1f81ca504c.png",
+            "source": "derivative",
+            "format": "PNG",
+            "original": "351df0a17c6c5417dbfe5bb63bdacefc7dc48a3be59f85a1263caa1f81ca504c.mp3",
+            "mtime": "1795869500",
+            "size": "39363",
+            "md5": "eada2159de879705e4be1695aeb38e51",
+            "crc32": "f12db494",
+            "sha1": "e8d67fdf07afd1141d52ed8fb9dddf6c4446cb5a"
+        },
+        {
+            "name": "351df0a17c6c5417dbfe5bb63bdacefc7dc48a3be59f85a1263caa1f81ca504c_spectrogram.png",
+            "source": "derivative",
+            "format": "Spectrogram",
+            "original": "351df0a17c6c5417dbfe5bb63bdacefc7dc48a3be59f85a1263caa1f81ca504c.mp3",
+            "mtime": "1795869697",
+            "size": "260857",
+            "md5": "c27d1318270119de8a8a17ffbce9d96f",
+            "crc32": "2c84ec2c",
+            "sha1": "f364e2be94721a0296b8de3a54ce796eeda08e41"
+        },
+        {
+            "name": "506fd4f557bb44ab7bb0a01db6dda652c4c280c5525964cafbe72e1fd44fc4f0.afpk",
+            "source": "derivative",
+            "format": "Columbia Peaks",
+            "original": "506fd4f557bb44ab7bb0a01db6dda652c4c280c5525964cafbe72e1fd44fc4f0.mp3",
+            "mtime": "1795870035",
+            "size": "195456",
+            "md5": "4f892293f0c6a70fc1baa286cbb6c6af",
+            "crc32": "f83fc394",
+            "sha1": "65c860788f76ab4a8b04ac18d5ecbed1911f08d7"
+        },
+        {
+            "name": "506fd4f557bb44ab7bb0a01db6dda652c4c280c5525964cafbe72e1fd44fc4f0.mp3",
+            "source": "original",
+            "mtime": "1793254441",
+            "size": "20612481",
+            "md5": "d8ecda5f491d914eda8116888ee298a5",
+            "crc32": "a61225c2",
+            "sha1": "c23f39a1d22625408d8f2441a67690b50c74a95d",
+            "format": "VBR MP3",
+            "length": "1285.54",
+            "title": "Theater Five 640828 020 Incident At Apogee_OTRRPG",
+            "creator": "640828 0020 Incident at Apogee",
+            "album": "Theater Five",
+            "track": "40",
+            "artist": "640828 0020 Incident at Apogee",
+            "genre": "Old Time Radio",
+            "comment": "OTRRPG #057"
+        },
+        {
+            "name": "506fd4f557bb44ab7bb0a01db6dda652c4c280c5525964cafbe72e1fd44fc4f0.png",
+            "source": "derivative",
+            "format": "PNG",
+            "original": "506fd4f557bb44ab7bb0a01db6dda652c4c280c5525964cafbe72e1fd44fc4f0.mp3",
+            "mtime": "1795869565",
+            "size": "39701",
+            "md5": "3a2e52dc09d545daa8957acd0a254367",
+            "crc32": "0e86061a",
+            "sha1": "31dc30c2e51065a6810fe2f6f0e9122b738c5d16"
+        },
+        {
+            "name": "506fd4f557bb44ab7bb0a01db6dda652c4c280c5525964cafbe72e1fd44fc4f0_spectrogram.png",
+            "source": "derivative",
+            "format": "Spectrogram",
+            "original": "506fd4f557bb44ab7bb0a01db6dda652c4c280c5525964cafbe72e1fd44fc4f0.mp3",
+            "mtime": "1795869781",
+            "size": "275963",
+            "md5": "dc38afa1c3ef669736dbb4862d1f4d58",
+            "crc32": "b286ddc4",
+            "sha1": "faf150672ae49a9b30cfd5b77ce84ccc8946186a"
+        },
+        {
+            "name": "__ia_thumb.jpg",
+            "source": "original",
+            "mtime": "1795870178",
+            "size": "2785",
+            "md5": "d32d0ba6d7d6a1a2b6b4c6359955ac0d",
+            "crc32": "ffc040ed",
+            "sha1": "b902b3caa335ab722fe057795d12bd0e20bd3a56",
+            "format": "Item Tile"
+        },
+        {
+            "name": "b2beb225-4503-4e57-b522-7706550c4ad9_archive.torrent",
+            "source": "metadata",
+            "btih": "53bc5139b34db9c6ab3c7098f4180e2ceb3f3475",
+            "mtime": "1795870179",
+            "size": "5977",
+            "md5": "2cc05d2853c93b4177b4142ee7172f8f",
+            "crc32": "24ee152d",
+            "sha1": "572ca381d762be98091a186cdd46b8e4fe7f3bb9",
+            "format": "Archive BitTorrent"
+        },
+        {
+            "name": "b2beb225-4503-4e57-b522-7706550c4ad9_files.xml",
+            "source": "original",
+            "format": "Metadata",
+            "md5": "4fa7f3d6d2f82ec9b006e3d707ebe31a",
+            "summation": "md5"
+        },
+        {
+            "name": "b2beb225-4503-4e57-b522-7706550c4ad9_meta.sqlite",
+            "source": "original",
+            "mtime": "1793254489",
+            "size": "20480",
+            "md5": "a59079ac98a435ff0e775c3c0bd2d35a",
+            "crc32": "ea06e42d",
+            "sha1": "c929957a7f6f7db658562b9c59bbada007acacd5",
+            "format": "Metadata"
+        },
+        {
+            "name": "b2beb225-4503-4e57-b522-7706550c4ad9_meta.xml",
+            "source": "original",
+            "mtime": "1795870170",
+            "size": "805",
+            "md5": "ccb6c69aa1568b3992906c78595e3947",
+            "crc32": "ad29cfba",
+            "sha1": "25079459b79688374ccb3c61eb35caf2d5f51a98",
+            "format": "Metadata"
+        },
+        {
+            "name": "b2beb225-4503-4e57-b522-7706550c4ad9_rules.conf",
+            "source": "original",
+            "mtime": "1793253158",
+            "size": "9",
+            "md5": "c6252ae91bcb6e4c9db553057479e7d3",
+            "crc32": "4ae60840",
+            "sha1": "fc079ae018899da82fd9dd027c241e886b050c8a",
+            "format": "Derivation Rules",
+            "viruscheck": "1793253354"
+        },
+        {
+            "name": "ffa307080e8f9d54060564b3eb75bb0ecab1164eda8ec40fba3c1518af8c6bc5.afpk",
+            "source": "derivative",
+            "format": "Columbia Peaks",
+            "original": "ffa307080e8f9d54060564b3eb75bb0ecab1164eda8ec40fba3c1518af8c6bc5.mp3",
+            "mtime": "1795870133",
+            "size": "196712",
+            "md5": "cccb1fbe95a55f70dacc1993204ffec4",
+            "crc32": "399376ee",
+            "sha1": "788ca8eb59ecf1c1cf8a59b6fbd22195f0fef430"
+        },
+        {
+            "name": "ffa307080e8f9d54060564b3eb75bb0ecab1164eda8ec40fba3c1518af8c6bc5.mp3",
+            "source": "original",
+            "mtime": "1793254443",
+            "size": "4844693",
+            "md5": "e4e85111f6f3ff25c0a2bf2e7027e5f2",
+            "crc32": "638c4b95",
+            "sha1": "df491e678f2d8e54c01822345b05cee02a9d277f",
+            "format": "VBR MP3",
+            "length": "1206.88",
+            "title": "Incident At Apogee-1964-08-28",
+            "creator": "Ted Bell (director),Richard Hurd,Bill Sandreuter (audio Engineer),Edward A Byron (executive Producer),William N Robson (producer, Director),George Petrie,Cliff Carpenter,Ralph Camargo,Jack Manning,Joan Shea,Richard Herd,",
+            "album": "Theater Five",
+            "track": "03",
+            "artist": "Ted Bell (director),Richard Hurd,Bill Sandreuter (audio Engineer),Edward A Byron (executive Producer),William N Robson (producer, Director),George Petrie,Cliff Carpenter,Ralph Camargo,Jack Manning,Joan Shea,Richard Herd,",
+            "genre": "Drama"
+        },
+        {
+            "name": "ffa307080e8f9d54060564b3eb75bb0ecab1164eda8ec40fba3c1518af8c6bc5.png",
+            "source": "derivative",
+            "format": "PNG",
+            "original": "ffa307080e8f9d54060564b3eb75bb0ecab1164eda8ec40fba3c1518af8c6bc5.mp3",
+            "mtime": "1795869623",
+            "size": "47596",
+            "md5": "9135874f47c4fc1aec5676689d329d23",
+            "crc32": "c67ebe02",
+            "sha1": "57f1903a161738d48ca20da1dc9ea3abb49284fd"
+        },
+        {
+            "name": "ffa307080e8f9d54060564b3eb75bb0ecab1164eda8ec40fba3c1518af8c6bc5_spectrogram.png",
+            "source": "derivative",
+            "format": "Spectrogram",
+            "original": "ffa307080e8f9d54060564b3eb75bb0ecab1164eda8ec40fba3c1518af8c6bc5.mp3",
+            "mtime": "1795869877",
+            "size": "230317",
+            "md5": "65681760cabfc456afd96e56341b5d44",
+            "crc32": "acd4e9bb",
+            "sha1": "3ce393c7f409128810b7c614a9abb2c2b42f4190"
+        }
+    ],
+    "files_count": 18,
+    "item_last_updated": 1795870179,
+    "item_size": 31628343,
+    "metadata": {
+        "identifier": "b2beb225-4503-4e57-b522-7706550c4ad9",
+        "collection": [
+            "oldtimeradio",
+            "radioprograms"
+        ],
+        "contributor": "The Archive of American Radio",
+        "date": "1964-08-28",
+        "external-identifier": "radioindex:b2beb225-4503-4e57-b522-7706550c4ad9",
+        "mediatype": "audio",
+        "title": "Theater Five 1964-08-28 Incident at Apogee",
+        "uploader": "mike@archiveofamericanradio.org",
+        "publicdate": "2026-10-29 05:53:41",
+        "addeddate": "2026-10-29 05:53:41",
+        "curation": "[curator]validator@archive.org[/curator][date]20261029055554[/date][comment]checked for malware[/comment]",
+        "collection_added": "radioprograms"
+    },
+    "server": "ia800103.us.archive.org",
+    "uniq": 737742859,
+    "workable_servers": [
+        "ia800103.us.archive.org",
+        "ia600103.us.archive.org"
+    ]
+}

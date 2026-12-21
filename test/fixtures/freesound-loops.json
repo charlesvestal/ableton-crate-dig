@@ -1,0 +1,81 @@
+{
+    "count": 26159,
+    "previous": null,
+    "next": "https://freesound.org/apiv2/search/?&query=drum&filter=tag:loop&weights=&page=2&page_size=2&fields=id,name,username,license,duration,previews,images,url,tags",
+    "results": [
+        {
+            "id": 413243,
+            "url": "https://freesound.org/people/Krishmeister/sounds/413243/",
+            "name": "Basic Drums 120 BpM Variation 01",
+            "tags": [
+                "120-bpm",
+                "base-drum",
+                "beat",
+                "drum",
+                "drum-loop",
+                "drums",
+                "hi-hat",
+                "loop",
+                "rhythm",
+                "snare"
+            ],
+            "license": "http://creativecommons.org/publicdomain/zero/1.0/",
+            "duration": 18.25,
+            "username": "Krishmeister",
+            "previews": {
+                "preview-hq-mp3": "https://cdn.freesound.org/previews/413/413243_5926389-hq.mp3",
+                "preview-hq-ogg": "https://cdn.freesound.org/previews/413/413243_5926389-hq.ogg",
+                "preview-lq-mp3": "https://cdn.freesound.org/previews/413/413243_5926389-lq.mp3",
+                "preview-lq-ogg": "https://cdn.freesound.org/previews/413/413243_5926389-lq.ogg"
+            },
+            "images": {
+                "waveform_m": "https://cdn.freesound.org/displays/413/413243_5926389_wave_bw_M.png",
+                "waveform_l": "https://cdn.freesound.org/displays/413/413243_5926389_wave_bw_L.png",
+                "spectral_m": "https://cdn.freesound.org/displays/413/413243_5926389_spec_bw_M.jpg",
+                "spectral_l": "https://cdn.freesound.org/displays/413/413243_5926389_spec_bw_L.jpg",
+                "waveform_bw_m": "https://cdn.freesound.org/displays/413/413243_5926389_wave_bw_M.png",
+                "waveform_bw_l": "https://cdn.freesound.org/displays/413/413243_5926389_wave_bw_L.png",
+                "spectral_bw_m": "https://cdn.freesound.org/displays/413/413243_5926389_spec_bw_M.jpg",
+                "spectral_bw_l": "https://cdn.freesound.org/displays/413/413243_5926389_spec_bw_L.jpg"
+            }
+        },
+        {
+            "id": 836845,
+            "url": "https://freesound.org/people/looplicator/sounds/836845/",
+            "name": "160 BPM Industrial Drum Loop #15732 (WAV)",
+            "tags": [
+                "Alien",
+                "Ambient",
+                "Dark",
+                "Drum",
+                "Industrial",
+                "Loop",
+                "Loopable",
+                "Packs",
+                "Samples",
+                "Soundtrack",
+                "Underground",
+                "Weird"
+            ],
+            "license": "http://creativecommons.org/publicdomain/zero/1.0/",
+            "duration": 12.0,
+            "username": "looplicator",
+            "previews": {
+                "preview-hq-mp3": "https://cdn.freesound.org/previews/836/836845_12880153-hq.mp3",
+                "preview-hq-ogg": "https://cdn.freesound.org/previews/836/836845_12880153-hq.ogg",
+                "preview-lq-mp3": "https://cdn.freesound.org/previews/836/836845_12880153-lq.mp3",
+                "preview-lq-ogg": "https://cdn.freesound.org/previews/836/836845_12880153-lq.ogg"
+            },
+            "images": {
+                "waveform_m": "https://cdn.freesound.org/displays/836/836845_12880153_wave_bw_M.png",
+                "waveform_l": "https://cdn.freesound.org/displays/836/836845_12880153_wave_bw_L.png",
+                "spectral_m": "https://cdn.freesound.org/displays/836/836845_12880153_spec_bw_M.jpg",
+                "spectral_l": "https://cdn.freesound.org/displays/836/836845_12880153_spec_bw_L.jpg",
+                "waveform_bw_m": "https://cdn.freesound.org/displays/836/836845_12880153_wave_bw_M.png",
+                "waveform_bw_l": "https://cdn.freesound.org/displays/836/836845_12880153_wave_bw_L.png",
+                "spectral_bw_m": "https://cdn.freesound.org/displays/836/836845_12880153_spec_bw_M.jpg",
+                "spectral_bw_l": "https://cdn.freesound.org/displays/836/836845_12880153_spec_bw_L.jpg"
+            }
+        }
+    ]
+}

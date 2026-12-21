@@ -1,0 +1,1079 @@
+{
+  "success": true,
+  "itemsCount": 3,
+  "totalResults": 13424,
+  "items": [
+    {
+      "completeness": 6,
+      "country": [
+        "Germany"
+      ],
+      "dataProvider": [
+        "Natural History Museum, Berlin"
+      ],
+      "dcContributor": [
+        "Tretzel, Erwin (collector)"
+      ],
+      "dcContributorLangAware": {
+        "def": [
+          "Tretzel, Erwin (collector)"
+        ]
+      },
+      "dcDescription": [
+        "song"
+      ],
+      "dcDescriptionLangAware": {
+        "def": [
+          "song"
+        ]
+      },
+      "dcSubjectLangAware": {
+        "def": [
+          "http://openup.nhm-wien.ac.at/commonNames/422",
+          "http://openup.nhm-wien.ac.at/commonNames/423",
+          "http://openup.nhm-wien.ac.at/commonNames/424",
+          "http://openup.nhm-wien.ac.at/commonNames/426",
+          "http://openup.nhm-wien.ac.at/commonNames/425",
+          "http://openup.nhm-wien.ac.at/commonNames/427",
+          "http://openup.nhm-wien.ac.at/commonNames/428",
+          "http://openup.nhm-wien.ac.at/commonNames/429",
+          "http://openup.nhm-wien.ac.at/commonNames/430",
+          "http://openup.nhm-wien.ac.at/commonNames/431",
+          "http://openup.nhm-wien.ac.at/commonNames/433",
+          "http://openup.nhm-wien.ac.at/commonNames/432",
+          "http://openup.nhm-wien.ac.at/commonNames/434",
+          "http://openup.nhm-wien.ac.at/commonNames/435",
+          "http://openup.nhm-wien.ac.at/commonNames/436",
+          "http://openup.nhm-wien.ac.at/commonNames/437",
+          "http://openup.nhm-wien.ac.at/commonNames/438",
+          "http://openup.nhm-wien.ac.at/commonNames/439",
+          "http://openup.nhm-wien.ac.at/commonNames/440",
+          "http://openup.nhm-wien.ac.at/commonNames/441",
+          "http://openup.nhm-wien.ac.at/commonNames/442",
+          "http://openup.nhm-wien.ac.at/commonNames/443",
+          "http://openup.nhm-wien.ac.at/commonNames/444",
+          "http://openup.nhm-wien.ac.at/commonNames/445",
+          "http://openup.nhm-wien.ac.at/commonNames/446",
+          "http://openup.nhm-wien.ac.at/commonNames/447",
+          "http://openup.nhm-wien.ac.at/commonNames/448",
+          "http://openup.nhm-wien.ac.at/commonNames/58829",
+          "http://openup.nhm-wien.ac.at/commonNames/58830",
+          "http://openup.nhm-wien.ac.at/commonNames/745354",
+          "http://openup.nhm-wien.ac.at/commonNames/745355",
+          "http://openup.nhm-wien.ac.at/commonNames/428602",
+          "http://openup.nhm-wien.ac.at/commonNames/428603",
+          "http://openup.nhm-wien.ac.at/commonNames/445674",
+          "http://openup.nhm-wien.ac.at/commonNames/594027",
+          "http://openup.nhm-wien.ac.at/commonNames/references/scientificName/77"
+        ]
+      },
+      "dcTitleLangAware": {
+        "la": [
+          "Acrocephalus scirpaceus (Hermann, 1804)"
+        ]
+      },
+      "dcTypeLangAware": {
+        "en": [
+          "Sound Recording"
+        ]
+      },
+      "dctermsSpatial": [
+        "geo:49.824167,8.449444"
+      ],
+      "edmConcept": [
+        "http://openup.nhm-wien.ac.at/commonNames/594027",
+        "http://openup.nhm-wien.ac.at/commonNames/745355",
+        "http://openup.nhm-wien.ac.at/commonNames/441",
+        "http://openup.nhm-wien.ac.at/commonNames/745354",
+        "http://openup.nhm-wien.ac.at/commonNames/440",
+        "http://openup.nhm-wien.ac.at/commonNames/443",
+        "http://openup.nhm-wien.ac.at/commonNames/442",
+        "http://openup.nhm-wien.ac.at/commonNames/445",
+        "http://openup.nhm-wien.ac.at/commonNames/423",
+        "http://openup.nhm-wien.ac.at/commonNames/444",
+        "http://openup.nhm-wien.ac.at/commonNames/422",
+        "http://openup.nhm-wien.ac.at/commonNames/447",
+        "http://openup.nhm-wien.ac.at/commonNames/425",
+        "http://openup.nhm-wien.ac.at/commonNames/446",
+        "http://openup.nhm-wien.ac.at/commonNames/424",
+        "http://openup.nhm-wien.ac.at/commonNames/427",
+        "http://openup.nhm-wien.ac.at/commonNames/448",
+        "http://openup.nhm-wien.ac.at/commonNames/426",
+        "http://openup.nhm-wien.ac.at/commonNames/429",
+        "http://openup.nhm-wien.ac.at/commonNames/428",
+        "http://openup.nhm-wien.ac.at/commonNames/428602",
+        "http://openup.nhm-wien.ac.at/commonNames/428603",
+        "http://openup.nhm-wien.ac.at/commonNames/58830",
+        "http://openup.nhm-wien.ac.at/commonNames/430",
+        "http://openup.nhm-wien.ac.at/commonNames/58829",
+        "http://openup.nhm-wien.ac.at/commonNames/432",
+        "http://openup.nhm-wien.ac.at/commonNames/431",
+        "http://openup.nhm-wien.ac.at/commonNames/434",
+        "http://openup.nhm-wien.ac.at/commonNames/433",
+        "http://openup.nhm-wien.ac.at/commonNames/436",
+        "http://openup.nhm-wien.ac.at/commonNames/435",
+        "http://openup.nhm-wien.ac.at/commonNames/438",
+        "http://openup.nhm-wien.ac.at/commonNames/437",
+        "http://openup.nhm-wien.ac.at/commonNames/445674",
+        "http://openup.nhm-wien.ac.at/commonNames/439"
+      ],
+      "edmConceptLabel": [
+        {
+          "def": "ヨーロッパヨシキリ"
+        },
+        {
+          "def": "guodjavizar"
+        },
+        {
+          "def": "rávraruoššehas"
+        },
+        {
+          "def": "Καλαμοποταμίδα"
+        },
+        {
+          "def": "telor y cyrs"
+        },
+        {
+          "def": "Ceolaire giolcaí"
+        },
+        {
+          "def": "rørsanger"
+        },
+        {
+          "def": "røyrsongar"
+        },
+        {
+          "def": "Teichrohrsänger"
+        },
+        {
+          "def": "srpična trstnica"
+        },
+        {
+          "def": "тростниковая камышовка"
+        },
+        {
+          "def": "bilbilthi i kallamave"
+        },
+        {
+          "def": "çika e kallamishteve"
+        },
+        {
+          "def": "çika e verdhë"
+        },
+        {
+          "def": "rogozhari cicerues"
+        },
+        {
+          "def": "Очеретянка ставкова"
+        },
+        {
+          "def": "Acrocephalus scirpaceus"
+        },
+        {
+          "def": "Eurasian Reed Warbler"
+        },
+        {
+          "def": "European Reed Warbler"
+        },
+        {
+          "def": "Reed Warbler"
+        },
+        {
+          "def": "Ceolaire giolcaí"
+        },
+        {
+          "def": "קנית קטנה"
+        },
+        {
+          "def": "Carricero común"
+        },
+        {
+          "def": "Rørsanger"
+        },
+        {
+          "def": "Rørsanger"
+        },
+        {
+          "def": "Eurasian Reed Warbler"
+        },
+        {
+          "def": "Reed Warbler"
+        },
+        {
+          "def": "Kleine karekiet"
+        },
+        {
+          "def": "Kleine karekiet"
+        },
+        {
+          "def": "røyrsongar"
+        },
+        {
+          "def": "rørsanger"
+        },
+        {
+          "def": "mažoji krakšlė"
+        },
+        {
+          "def": "rörsångare"
+        },
+        {
+          "def": "rörsångare"
+        },
+        {
+          "def": "Saz bulbulu"
+        }
+      ],
+      "edmConceptPrefLabelLangAware": {
+        "nn": [
+          "røyrsongar"
+        ],
+        "de": [
+          "Teichrohrsänger"
+        ],
+        "ru": [
+          "тростниковая камышовка"
+        ],
+        "sv": [
+          "rörsångare"
+        ],
+        "def": [
+          "røyrsongar",
+          "rávraruoššehas",
+          "Ceolaire giolcaí",
+          "telor y cyrs",
+          "rørsanger",
+          "Καλαμοποταμίδα",
+          "guodjavizar"
+        ],
+        "bg": [
+          "Acrocephalus scirpaceus"
+        ],
+        "gl": [
+          "Ceolaire giolcaí"
+        ],
+        "lt": [
+          "mažoji krakšlė"
+        ],
+        "en": [
+          "Eurasian Reed Warbler",
+          "Reed Warbler",
+          "European Reed Warbler"
+        ],
+        "es": [
+          "Carricero común"
+        ],
+        "eu": [
+          "Eurasian Reed Warbler",
+          "Reed Warbler"
+        ],
+        "nb": [
+          "rørsanger"
+        ],
+        "uk": [
+          "Очеретянка ставкова"
+        ],
+        "ja": [
+          "ヨーロッパヨシキリ"
+        ],
+        "sn": [
+          "srpična trstnica"
+        ],
+        "he": [
+          "קנית קטנה"
+        ],
+        "da": [
+          "Rørsanger"
+        ],
+        "sq": [
+          "çika e kallamishteve",
+          "bilbilthi i kallamave",
+          "çika e verdhë",
+          "rogozhari cicerues"
+        ],
+        "nl": [
+          "Kleine karekiet"
+        ],
+        "tr": [
+          "Saz bulbulu"
+        ]
+      },
+      "edmDatasetName": [
+        "11622_OpenUp_MFN"
+      ],
+      "edmIsShownAt": [
+        "http://www.tierstimmenarchiv.de/webinterface/contents/showdetails.php?edit=-1&unique_id=TSA:Acrocephalus_scirpaceus_Tre_N_138_1_1&autologin=true"
+      ],
+      "edmIsShownBy": [
+        "https://suche.tierstimmenarchiv.de/download.mp3?unique_identifier=TSA:Acrocephalus_scirpaceus_Tre_N_138_1_1"
+      ],
+      "edmPlace": [
+        "https://sws.geonames.org/2921044/",
+        "geo:49.824167,8.449444"
+      ],
+      "edmPlaceLabel": [
+        {
+          "def": "Germany"
+        },
+        {
+          "def": "Kühkopf"
+        }
+      ],
+      "edmPlaceLabelLangAware": {
+        "de": [
+          "Kühkopf"
+        ],
+        "en": [
+          "Germany"
+        ]
+      },
+      "edmPlaceLatitude": [
+        "49.824165"
+      ],
+      "edmPlaceLongitude": [
+        "8.449444"
+      ],
+      "edmPreview": [
+        "https://api.europeana.eu/thumbnail/v2/url.json?uri=https%3A%2F%2Fsuche.tierstimmenarchiv.de%2Fdownload.mp3%3Funique_identifier%3DTSA%3AAcrocephalus_scirpaceus_Tre_N_138_1_1&type=SOUND"
+      ],
+      "edmTimespan": [
+        "#1975-06-01",
+        "http://data.europeana.eu/timespan/20"
+      ],
+      "edmTimespanLabel": [
+        {
+          "def": "1975-06-01"
+        },
+        {
+          "def": "20. Jahrhundert"
+        },
+        {
+          "def": "XX век"
+        },
+        {
+          "def": "1900-luku"
+        },
+        {
+          "def": "Século XX"
+        },
+        {
+          "def": "20 век"
+        },
+        {
+          "def": "XX amžius"
+        },
+        {
+          "def": "20. gadsimts"
+        },
+        {
+          "def": "20. stoljeće"
+        },
+        {
+          "def": "XXe siècle"
+        },
+        {
+          "def": "20. század"
+        },
+        {
+          "def": "20. storočie"
+        },
+        {
+          "def": "20. stoletje"
+        },
+        {
+          "def": "20ú haois"
+        },
+        {
+          "def": "Segle XX"
+        },
+        {
+          "def": "1900-talet"
+        },
+        {
+          "def": "20ός αιώνας"
+        },
+        {
+          "def": "20th century"
+        },
+        {
+          "def": "XX secolo"
+        },
+        {
+          "def": "Siglo XX"
+        },
+        {
+          "def": "20. sajand"
+        },
+        {
+          "def": "XX. mendea"
+        },
+        {
+          "def": "20. století"
+        },
+        {
+          "def": "XX wiek"
+        },
+        {
+          "def": "Secolul al XX-lea"
+        },
+        {
+          "def": "20. århundrede"
+        },
+        {
+          "def": "20e eeuw"
+        },
+        {
+          "def": "http://www.wikidata.org/entity/Q6927"
+        },
+        {
+          "def": "http://id.loc.gov/authorities/names/sh85139020"
+        },
+        {
+          "def": "http://id.loc.gov/authorities/names/sh2002012476"
+        },
+        {
+          "def": "http://data.bnf.fr/ark:/12148/cb11975995h"
+        },
+        {
+          "def": "http://www.idref.fr/086305646/id"
+        },
+        {
+          "def": "http://id.nlm.nih.gov/mesh/D049673"
+        },
+        {
+          "def": "https://www.freebase.com/m/089_x"
+        },
+        {
+          "def": "https://g.co/kg/m/089_x"
+        },
+        {
+          "def": "http://id.nlm.nih.gov/mesh/K01.400.504.968"
+        },
+        {
+          "def": "http://vocab.getty.edu/aat/300404514"
+        },
+        {
+          "def": "http://id.worldcat.org/fast/1159810"
+        },
+        {
+          "def": "http://dbpedia.org/resource/20th_century"
+        }
+      ],
+      "edmTimespanLabelLangAware": {
+        "de": [
+          "20. Jahrhundert"
+        ],
+        "ru": [
+          "XX век"
+        ],
+        "fi": [
+          "1900-luku"
+        ],
+        "pt": [
+          "Século XX"
+        ],
+        "bg": [
+          "20 век"
+        ],
+        "lt": [
+          "XX amžius"
+        ],
+        "lv": [
+          "20. gadsimts"
+        ],
+        "hr": [
+          "20. stoljeće"
+        ],
+        "fr": [
+          "XXe siècle"
+        ],
+        "hu": [
+          "20. század"
+        ],
+        "sk": [
+          "20. storočie"
+        ],
+        "sl": [
+          "20. stoletje"
+        ],
+        "ga": [
+          "20ú haois"
+        ],
+        "ca": [
+          "Segle XX"
+        ],
+        "sv": [
+          "1900-talet"
+        ],
+        "el": [
+          "20ός αιώνας"
+        ],
+        "en": [
+          "20th century"
+        ],
+        "it": [
+          "XX secolo"
+        ],
+        "es": [
+          "Siglo XX"
+        ],
+        "et": [
+          "20. sajand"
+        ],
+        "eu": [
+          "XX. mendea"
+        ],
+        "cs": [
+          "20. století"
+        ],
+        "zxx": [
+          "1975-06-01"
+        ],
+        "pl": [
+          "XX wiek"
+        ],
+        "ro": [
+          "Secolul al XX-lea"
+        ],
+        "da": [
+          "20. århundrede"
+        ],
+        "nl": [
+          "20e eeuw"
+        ]
+      },
+      "europeanaCollectionName": [
+        "11622_OpenUp_MFN"
+      ],
+      "europeanaCompleteness": 6,
+      "guid": "https://www.europeana.eu/item/11622/TIERSTIMMENARCHIVXMFNXGERMANYXTSAXACROCEPHALUSXSCIRPACEUSXTREXNX138X1X1?utm_source=api&utm_medium=api&utm_campaign=KEY",
+      "id": "/11622/TIERSTIMMENARCHIVXMFNXGERMANYXTSAXACROCEPHALUSXSCIRPACEUSXTREXNX138X1X1",
+      "index": 0,
+      "language": [
+        "mul"
+      ],
+      "link": "https://api.europeana.eu/record/11622/TIERSTIMMENARCHIVXMFNXGERMANYXTSAXACROCEPHALUSXSCIRPACEUSXTREXNX138X1X1.json?wskey=KEY",
+      "organizations": [
+        "http://data.europeana.eu/organization/4561",
+        "http://data.europeana.eu/organization/1609"
+      ],
+      "previewNoDistribute": false,
+      "provider": [
+        "OpenUp!"
+      ],
+      "rights": [
+        "http://creativecommons.org/licenses/by-sa/4.0/"
+      ],
+      "score": 1.0,
+      "timestamp": 1788042584237,
+      "timestamp_created": "2025-10-21T08:53:48.036Z",
+      "timestamp_created_epoch": 1761036828036,
+      "timestamp_update": "2025-10-21T08:53:48.036Z",
+      "timestamp_update_epoch": 1761036828036,
+      "title": [
+        "Acrocephalus scirpaceus (Hermann, 1804)"
+      ],
+      "type": "SOUND",
+      "ugc": [
+        false
+      ]
+    },
+    {
+      "completeness": 6,
+      "country": [
+        "Germany"
+      ],
+      "dataProvider": [
+        "Natural History Museum, Berlin"
+      ],
+      "dcContributor": [
+        "Lütgens, Hans (collector)"
+      ],
+      "dcContributorLangAware": {
+        "def": [
+          "Lütgens, Hans (collector)"
+        ]
+      },
+      "dcDescription": [
+        "song"
+      ],
+      "dcDescriptionLangAware": {
+        "def": [
+          "song"
+        ]
+      },
+      "dcSubjectLangAware": {
+        "def": [
+          "http://openup.nhm-wien.ac.at/commonNames/207433",
+          "http://openup.nhm-wien.ac.at/commonNames/805319",
+          "http://openup.nhm-wien.ac.at/commonNames/594686",
+          "http://openup.nhm-wien.ac.at/commonNames/references/scientificName/72009"
+        ]
+      },
+      "dcTitleLangAware": {
+        "la": [
+          "Lamprotornis chalybaeus Hemprich et Ehrenberg, 1828"
+        ]
+      },
+      "dcTypeLangAware": {
+        "en": [
+          "Sound Recording"
+        ]
+      },
+      "dctermsSpatial": [
+        "Zoo Berlin"
+      ],
+      "edmConcept": [
+        "http://openup.nhm-wien.ac.at/commonNames/594686",
+        "http://openup.nhm-wien.ac.at/commonNames/207433",
+        "http://openup.nhm-wien.ac.at/commonNames/805319"
+      ],
+      "edmConceptLabel": [
+        {
+          "def": "セイキムクドリ"
+        },
+        {
+          "def": "Greater Blue-eared Starling"
+        },
+        {
+          "def": "blåøreglansstær"
+        }
+      ],
+      "edmConceptPrefLabelLangAware": {
+        "nb": [
+          "blåøreglansstær"
+        ],
+        "ja": [
+          "セイキムクドリ"
+        ],
+        "en": [
+          "Greater Blue-eared Starling"
+        ]
+      },
+      "edmDatasetName": [
+        "11622_OpenUp_MFN"
+      ],
+      "edmIsShownAt": [
+        "http://www.tierstimmenarchiv.de/webinterface/contents/showdetails.php?edit=-1&unique_id=TSA:Lamprotornis_chalybaeus_Lue_101_1_1&autologin=true"
+      ],
+      "edmIsShownBy": [
+        "https://suche.tierstimmenarchiv.de/download.mp3?unique_identifier=TSA:Lamprotornis_chalybaeus_Lue_101_1_1"
+      ],
+      "edmPlace": [
+        "https://sws.geonames.org/2921044/"
+      ],
+      "edmPlaceLabel": [
+        {
+          "def": "Germany"
+        }
+      ],
+      "edmPlaceLabelLangAware": {
+        "en": [
+          "Germany"
+        ]
+      },
+      "edmPreview": [
+        "https://api.europeana.eu/thumbnail/v2/url.json?uri=https%3A%2F%2Fsuche.tierstimmenarchiv.de%2Fdownload.mp3%3Funique_identifier%3DTSA%3ALamprotornis_chalybaeus_Lue_101_1_1&type=SOUND"
+      ],
+      "europeanaCollectionName": [
+        "11622_OpenUp_MFN"
+      ],
+      "europeanaCompleteness": 6,
+      "guid": "https://www.europeana.eu/item/11622/TIERSTIMMENARCHIVXMFNXGERMANYXTSAXLAMPROTORNISXCHALYBAEUSXLUEX101X1X1?utm_source=api&utm_medium=api&utm_campaign=KEY",
+      "id": "/11622/TIERSTIMMENARCHIVXMFNXGERMANYXTSAXLAMPROTORNISXCHALYBAEUSXLUEX101X1X1",
+      "index": 0,
+      "language": [
+        "mul"
+      ],
+      "link": "https://api.europeana.eu/record/11622/TIERSTIMMENARCHIVXMFNXGERMANYXTSAXLAMPROTORNISXCHALYBAEUSXLUEX101X1X1.json?wskey=KEY",
+      "organizations": [
+        "http://data.europeana.eu/organization/4561",
+        "http://data.europeana.eu/organization/1609"
+      ],
+      "previewNoDistribute": false,
+      "provider": [
+        "OpenUp!"
+      ],
+      "rights": [
+        "http://creativecommons.org/licenses/by-sa/4.0/"
+      ],
+      "score": 1.0,
+      "timestamp": 1788042605753,
+      "timestamp_created": "2025-10-21T08:53:48.036Z",
+      "timestamp_created_epoch": 1761036828036,
+      "timestamp_update": "2025-10-21T08:53:48.036Z",
+      "timestamp_update_epoch": 1761036828036,
+      "title": [
+        "Lamprotornis chalybaeus Hemprich et Ehrenberg, 1828"
+      ],
+      "type": "SOUND",
+      "ugc": [
+        false
+      ]
+    },
+    {
+      "completeness": 6,
+      "country": [
+        "Netherlands"
+      ],
+      "dataProvider": [
+        "Naturalis Biodiversity Center"
+      ],
+      "dcContributor": [
+        "Jonathon Jongsma (collector)"
+      ],
+      "dcContributorLangAware": {
+        "def": [
+          "Jonathon Jongsma (collector)"
+        ]
+      },
+      "dcDescription": [
+        "field recording",
+        "animal seen:no; playback used:no"
+      ],
+      "dcDescriptionLangAware": {
+        "def": [
+          "field recording",
+          "animal seen:no; playback used:no"
+        ]
+      },
+      "dcSubjectLangAware": {
+        "def": [
+          "http://openup.nhm-wien.ac.at/commonNames/151379",
+          "http://openup.nhm-wien.ac.at/commonNames/151380",
+          "http://openup.nhm-wien.ac.at/commonNames/797524",
+          "http://openup.nhm-wien.ac.at/commonNames/693964",
+          "http://openup.nhm-wien.ac.at/commonNames/references/scientificName/52502"
+        ],
+        "en": [
+          "Wildlife sounds - Birds"
+        ]
+      },
+      "dcTitleLangAware": {
+        "la": [
+          "Dryocopus pileatus"
+        ]
+      },
+      "dcTypeLangAware": {
+        "en": [
+          "Human Observation"
+        ]
+      },
+      "dctermsSpatial": [
+        "300 m",
+        "geo:44.882,-93.683"
+      ],
+      "edmConcept": [
+        "http://openup.nhm-wien.ac.at/commonNames/151380",
+        "http://openup.nhm-wien.ac.at/commonNames/797524",
+        "http://openup.nhm-wien.ac.at/commonNames/151379",
+        "http://openup.nhm-wien.ac.at/commonNames/693964"
+      ],
+      "edmConceptLabel": [
+        {
+          "def": "grand pic"
+        },
+        {
+          "def": "hvitbrynsvartspett"
+        },
+        {
+          "def": "Pileated Woodpecker"
+        },
+        {
+          "def": "エボシクマゲラ"
+        }
+      ],
+      "edmConceptPrefLabelLangAware": {
+        "nb": [
+          "hvitbrynsvartspett"
+        ],
+        "ja": [
+          "エボシクマゲラ"
+        ],
+        "en": [
+          "Pileated Woodpecker"
+        ],
+        "fr": [
+          "grand pic"
+        ]
+      },
+      "edmDatasetName": [
+        "999__Naturalis_Wildlife_Sounds_batch3"
+      ],
+      "edmIsShownAt": [
+        "https://data.biodiversitydata.nl/xeno-canto/observation/XC71727"
+      ],
+      "edmIsShownBy": [
+        "https://xeno-canto.org/sounds/uploaded/OJMFAOUBDU/JMJ-20110219-081912-000138-USA-MN-CareverParkReserve-PIWO-drum.mp3"
+      ],
+      "edmPlace": [
+        "geo:44.882,-93.683"
+      ],
+      "edmPlaceLabel": [
+        {
+          "def": "Carver Park Reserve, Carver, Minnesota"
+        }
+      ],
+      "edmPlaceLabelLangAware": {
+        "def": [
+          "Carver Park Reserve, Carver, Minnesota"
+        ]
+      },
+      "edmPlaceLatitude": [
+        "44.882"
+      ],
+      "edmPlaceLongitude": [
+        "-93.683"
+      ],
+      "edmPreview": [
+        "https://api.europeana.eu/thumbnail/v2/url.json?uri=https%3A%2F%2Fxeno-canto.org%2Fsounds%2Fuploaded%2FOJMFAOUBDU%2Fwave%2FXC71727-large.png&type=SOUND"
+      ],
+      "edmTimespan": [
+        "71727XXCX2011X02X19",
+        "#2011-02-19",
+        "http://data.europeana.eu/timespan/21"
+      ],
+      "edmTimespanLabel": [
+        {
+          "def": "2011-02-19"
+        },
+        {
+          "def": "21. Jahrhundert"
+        },
+        {
+          "def": "XXI век"
+        },
+        {
+          "def": "2000-luku"
+        },
+        {
+          "def": "Século XXI"
+        },
+        {
+          "def": "21 век"
+        },
+        {
+          "def": "XXI amžius"
+        },
+        {
+          "def": "21. gadsimts"
+        },
+        {
+          "def": "21. stoljeće"
+        },
+        {
+          "def": "XXIe siècle"
+        },
+        {
+          "def": "21. század"
+        },
+        {
+          "def": "21. storočie"
+        },
+        {
+          "def": "21. stoletje"
+        },
+        {
+          "def": "21ú haois"
+        },
+        {
+          "def": "Segle XXI"
+        },
+        {
+          "def": "2000-talet"
+        },
+        {
+          "def": "21ος αιώνας"
+        },
+        {
+          "def": "21st century"
+        },
+        {
+          "def": "XXI secolo"
+        },
+        {
+          "def": "Siglo XXI"
+        },
+        {
+          "def": "21. sajand"
+        },
+        {
+          "def": "XXI. mendea"
+        },
+        {
+          "def": "21. století"
+        },
+        {
+          "def": "XXI wiek"
+        },
+        {
+          "def": "Secolul al XXI-lea"
+        },
+        {
+          "def": "21. århundrede"
+        },
+        {
+          "def": "21e eeuw"
+        },
+        {
+          "def": "http://www.wikidata.org/entity/Q6939"
+        },
+        {
+          "def": "http://data.culture.fr/thesaurus/resource/ark:/67717/T4-46"
+        },
+        {
+          "def": "http://id.loc.gov/authorities/names/sh85139024"
+        },
+        {
+          "def": "http://id.loc.gov/authorities/names/sh2002012478"
+        },
+        {
+          "def": "http://data.bnf.fr/ark:/12148/cb11930812p"
+        },
+        {
+          "def": "http://id.nlm.nih.gov/mesh/D049674"
+        },
+        {
+          "def": "https://www.freebase.com/m/08b43"
+        },
+        {
+          "def": "https://g.co/kg/m/08b43"
+        },
+        {
+          "def": "http://id.nlm.nih.gov/mesh/K01.400.504.984"
+        },
+        {
+          "def": "http://vocab.getty.edu/aat/300404515"
+        },
+        {
+          "def": "http://id.worldcat.org/fast/1159816"
+        },
+        {
+          "def": "http://babelnet.org/rdf/s01157225n"
+        },
+        {
+          "def": "http://dbpedia.org/resource/21st_century"
+        }
+      ],
+      "edmTimespanLabelLangAware": {
+        "de": [
+          "21. Jahrhundert"
+        ],
+        "ru": [
+          "XXI век"
+        ],
+        "fi": [
+          "2000-luku"
+        ],
+        "pt": [
+          "Século XXI"
+        ],
+        "bg": [
+          "21 век"
+        ],
+        "lt": [
+          "XXI amžius"
+        ],
+        "lv": [
+          "21. gadsimts"
+        ],
+        "hr": [
+          "21. stoljeće"
+        ],
+        "fr": [
+          "XXIe siècle"
+        ],
+        "hu": [
+          "21. század"
+        ],
+        "sk": [
+          "21. storočie"
+        ],
+        "sl": [
+          "21. stoletje"
+        ],
+        "ga": [
+          "21ú haois"
+        ],
+        "ca": [
+          "Segle XXI"
+        ],
+        "sv": [
+          "2000-talet"
+        ],
+        "el": [
+          "21ος αιώνας"
+        ],
+        "en": [
+          "21st century"
+        ],
+        "it": [
+          "XXI secolo"
+        ],
+        "es": [
+          "Siglo XXI"
+        ],
+        "et": [
+          "21. sajand"
+        ],
+        "eu": [
+          "XXI. mendea"
+        ],
+        "cs": [
+          "21. století"
+        ],
+        "zxx": [
+          "2011-02-19"
+        ],
+        "pl": [
+          "XXI wiek"
+        ],
+        "ro": [
+          "Secolul al XXI-lea"
+        ],
+        "da": [
+          "21. århundrede"
+        ],
+        "nl": [
+          "21e eeuw"
+        ]
+      },
+      "europeanaCollectionName": [
+        "999__Naturalis_Wildlife_Sounds_batch3"
+      ],
+      "europeanaCompleteness": 6,
+      "guid": "https://www.europeana.eu/item/999/WILDLIFEXSOUNDSXXXBIRDSXXC71727?utm_source=api&utm_medium=api&utm_campaign=KEY",
+      "id": "/999/WILDLIFEXSOUNDSXXXBIRDSXXC71727",
+      "index": 0,
+      "language": [
+        "en"
+      ],
+      "link": "https://api.europeana.eu/record/999/WILDLIFEXSOUNDSXXXBIRDSXXC71727.json?wskey=KEY",
+      "organizations": [
+        "http://data.europeana.eu/organization/4513",
+        "http://data.europeana.eu/organization/1609"
+      ],
+      "previewNoDistribute": false,
+      "provider": [
+        "OpenUp!"
+      ],
+      "rights": [
+        "http://creativecommons.org/licenses/by-sa/3.0/"
+      ],
+      "score": 1.0,
+      "timestamp": 1787993170468,
+      "timestamp_created": "2024-01-18T11:16:27.079Z",
+      "timestamp_created_epoch": 1705576587079,
+      "timestamp_update": "2024-01-18T11:16:27.079Z",
+      "timestamp_update_epoch": 1705576587079,
+      "title": [
+        "Dryocopus pileatus",
+        "Pileated Woodpecker"
+      ],
+      "type": "SOUND",
+      "ugc": [
+        false
+      ]
+    }
+  ]
+}

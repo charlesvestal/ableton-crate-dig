@@ -1,0 +1,39 @@
+{
+    "responseHeader": {
+        "status": 0,
+        "QTime": 416,
+        "params": {
+            "query": "mediatype:audio AND (subject:&quot;sound effects&quot; OR subject:&quot;sound effect&quot; OR subject:&quot;sfx&quot; OR subject:&quot;field recording&quot;) AND -collection:frameworkradio",
+            "qin": "mediatype:audio AND (subject:&quot;sound effects&quot; OR subject:&quot;sound effect&quot; OR subject:&quot;sfx&quot; OR subject:&quot;field recording&quot;) AND -collection:frameworkradio",
+            "fields": "identifier,title,creator,year,date,publisher",
+            "wt": "json",
+            "rows": 3,
+            "start": 0
+        }
+    },
+    "response": {
+        "numFound": 92721,
+        "start": 0,
+        "docs": [
+            {
+                "creator": "GBO",
+                "date": "2017-06-21T00:00:00Z",
+                "identifier": "LaFetdeLasieq20170621",
+                "title": "La Fetde Lasieq 20170621",
+                "year": 2017
+            },
+            {
+                "creator": "DNA",
+                "identifier": "MorningShowersdemoDec.29th2010",
+                "title": "Morning Showers (DEMO) \u00e2\u0080\u0094 Dec. 29th, 2010"
+            },
+            {
+                "creator": "alas23/sala",
+                "date": "2026-11-30T16:10:00Z",
+                "identifier": "aporee_74393_87062",
+                "title": "Utena, Lithuania, first ice 2026",
+                "year": 2026
+            }
+        ]
+    }
+}

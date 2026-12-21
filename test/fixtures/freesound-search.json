@@ -1,0 +1,56 @@
+{
+  "count": 4821,
+  "next": "https://freesound.org/apiv2/search/text/?query=drum&page=2&page_size=3&fields=id,name,username,license,duration,previews,images,url,tags",
+  "previous": null,
+  "results": [
+    {
+      "id": 188046,
+      "name": "Old Snare Hit 03.wav",
+      "username": "tapedeck_tom",
+      "license": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "duration": 2.4312,
+      "previews": {
+        "preview-hq-mp3": "https://cdn.freesound.org/previews/188/188046_3460474-hq.mp3",
+        "preview-lq-mp3": "https://cdn.freesound.org/previews/188/188046_3460474-lq.mp3",
+        "preview-hq-ogg": "https://cdn.freesound.org/previews/188/188046_3460474-hq.ogg",
+        "preview-lq-ogg": "https://cdn.freesound.org/previews/188/188046_3460474-lq.ogg"
+      },
+      "images": {
+        "waveform_m": "https://cdn.freesound.org/displays/188/188046_3460474_wave_M.png",
+        "waveform_l": "https://cdn.freesound.org/displays/188/188046_3460474_wave_L.png",
+        "spectral_m": "https://cdn.freesound.org/displays/188/188046_3460474_spec_M.jpg",
+        "spectral_l": "https://cdn.freesound.org/displays/188/188046_3460474_spec_L.jpg"
+      },
+      "url": "https://freesound.org/people/tapedeck_tom/sounds/188046/",
+      "tags": ["snare", "drum", "hit", "vintage"]
+    },
+    {
+      "id": 412977,
+      "name": "kitchen drum loop 92bpm",
+      "username": "Marla.Field",
+      "license": "http://creativecommons.org/licenses/by/4.0/",
+      "duration": 83.75,
+      "previews": {
+        "preview-lq-mp3": "https://cdn.freesound.org/previews/412/412977_1648170-lq.mp3",
+        "preview-lq-ogg": "https://cdn.freesound.org/previews/412/412977_1648170-lq.ogg"
+      },
+      "images": {
+        "waveform_m": "https://cdn.freesound.org/displays/412/412977_1648170_wave_M.png",
+        "spectral_m": "https://cdn.freesound.org/displays/412/412977_1648170_spec_M.jpg"
+      },
+      "url": "https://freesound.org/people/Marla.Field/sounds/412977/",
+      "tags": ["loop", "drum", "kitchen"]
+    },
+    {
+      "id": 99120,
+      "name": "broken preview.aif",
+      "username": "nobody",
+      "license": "http://creativecommons.org/licenses/by-nc/3.0/",
+      "duration": 12.0,
+      "previews": {},
+      "images": {},
+      "url": "https://freesound.org/people/nobody/sounds/99120/",
+      "tags": []
+    }
+  ]
+}
