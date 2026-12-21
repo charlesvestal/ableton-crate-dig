@@ -85,13 +85,16 @@ export interface DownloadResponse {
   arrayBuffer(): Promise<ArrayBuffer>;
 }
 
+/** What a download is doing: "download", with the percentage when it's known, or "convert". */
+export type DownloadProgress = { stage: "download"; percent?: number } | { stage: "convert" };
+
 export interface DownloadDeps {
   fetch: (url: string, init?: { headers?: Record<string, string>; signal?: AbortSignal }) => Promise<DownloadResponse>;
   /**
-   * Writes a response's body to `path` as it arrives, calling `onData` for each piece.
+   * Writes a response's body to `path` as it arrives, calling `onData` with each piece's size.
    * Stops when `signal` fires.
    */
-  save: (path: string, res: DownloadResponse, signal: AbortSignal, onData: () => void) => Promise<void>;
+  save: (path: string, res: DownloadResponse, signal: AbortSignal, onData: (bytes: number) => void) => Promise<void>;
   mkdir: (path: string) => Promise<void>;
   /** Makes a new, empty folder in `parent` for one record's download; defaults to fs.mkdtemp. */
   makeFolder?: (parent: string) => Promise<string>;
@@ -99,6 +102,8 @@ export interface DownloadDeps {
   removeFolder?: (path: string) => Promise<void>;
   /** Cancel in the progress dialog: stops fetches, yt-dlp and ffmpeg. */
   signal?: AbortSignal;
+  /** Called as the download goes on. */
+  onProgress?: (progress: DownloadProgress) => void;
   /** How long a download may go without receiving anything before it is stopped. */
   stallMs?: number;
   /** yt-dlp's path, or null if it was not found. */
@@ -152,11 +157,11 @@ export function realDownloadDeps(ytDlp: string | null, ffmpeg: string | null = n
 }
 
 /** Writes a response's body to `path` as it arrives (never the whole file in memory). */
-async function saveBody(path: string, res: DownloadResponse, signal: AbortSignal, onData: () => void): Promise<void> {
+async function saveBody(path: string, res: DownloadResponse, signal: AbortSignal, onData: (bytes: number) => void): Promise<void> {
   if (!res.body) throw new Error("The server sent no file.");
   const counter = new Transform({
     transform(chunk, _encoding, done) {
-      onData();
+      onData((chunk as Uint8Array).length);
       done(null, chunk);
     },
   });
@@ -298,14 +303,18 @@ async function fetchTo(
   headers: Record<string, string> | undefined,
   name: string,
   deps: DownloadDeps,
-  write: (res: DownloadResponse, signal: AbortSignal, onData: () => void) => Promise<string>,
+  write: (res: DownloadResponse, signal: AbortSignal, onData: (bytes: number) => void) => Promise<string>,
 ): Promise<{ res: DownloadResponse; path: string | null }> {
   const stall = new AbortController();
   const ms = deps.stallMs ?? STALL_MS;
   let timer = setTimeout(() => stall.abort(), ms);
-  const poke = () => {
+  let total = 0;
+  let received = 0;
+  const poke = (bytes = 0) => {
     clearTimeout(timer);
     timer = setTimeout(() => stall.abort(), ms);
+    received += bytes;
+    if (bytes > 0 && total > 0) deps.onProgress?.({ stage: "download", percent: Math.min(100, (received / total) * 100) });
   };
   const signal = deps.signal ? AbortSignal.any([deps.signal, stall.signal]) : stall.signal;
   try {
@@ -322,6 +331,7 @@ async function fetchTo(
       await res.body?.cancel().catch(() => undefined);
       return { res, path: null };
     }
+    total = Number(res.headers?.get("content-length")) || 0;
     poke();
     try {
       return { res, path: await write(res, signal, poke) };
@@ -347,7 +357,7 @@ async function fetchAudio(record: DigRecord, folder: string, deps: DownloadDeps)
     const converter = deps.convertFfmpeg ?? deps.ffmpeg ?? null;
     let source = downloadSource(record, deps.freesoundToken);
     /** Checks the response and writes the file; its path. */
-    const write = async (res: DownloadResponse, signal: AbortSignal, onData: () => void): Promise<string> => {
+    const write = async (res: DownloadResponse, signal: AbortSignal, onData: (bytes: number) => void): Promise<string> => {
       const type = res.headers?.get("content-type") ?? null;
       if (type && /^text\/html\b/i.test(type)) throw new Error(`${name}: the link gave a web page, not audio`);
       const extension = source.extension ?? audioExtension(source.url, type);
@@ -382,7 +392,7 @@ async function fetchAudio(record: DigRecord, folder: string, deps: DownloadDeps)
     const install = platform === "win32" ? "winget install yt-dlp.yt-dlp (then restart Live)" : "brew install yt-dlp";
     throw new Error(`yt-dlp not found. Install it with: ${install}`);
   }
-  const path = await downloadYouTube(deps.ytDlp, record.youtubeId, folder, base, deps.run ?? execRun, undefined, platform, deps.signal);
+  const path = await downloadYouTube(deps.ytDlp, record.youtubeId, folder, base, deps.run ?? execRun, undefined, platform, deps.signal, deps.onProgress && ((percent) => deps.onProgress?.({ stage: "download", percent })));
   return toWav(path, deps, tags);
 }
 
@@ -450,8 +460,34 @@ export function wavCodecArgs(probe: string): string[] {
  * a LIST/INFO chunk) and `codec` (see wavCodecArgs); the WAV's path, or null if ffmpeg failed.
  */
 async function convertToWav(path: string, ffmpeg: string, deps: DownloadDeps, tags: string[], codec: string[]): Promise<string | null> {
+  deps.onProgress?.({ stage: "convert" });
   const wav = path.replace(/\.[^./\\]+$/, ".wav");
   const result = await (deps.run ?? execRun)(ffmpeg, ["-y", "-loglevel", "error", "-i", path, ...codec, ...tags, wav], 120_000, deps.signal);
   throwIfCancelled(deps.signal);
   return result.ok ? wav : null;
+}
+
+/** The least time between two updates of the progress dialog. */
+const PROGRESS_EVERY_MS = 200;
+
+/**
+ * Turns download progress into updates of Live's progress dialog: whole percentages, at most
+ * one every 200 ms, and a line saying what it is doing. A failed update is ignored.
+ */
+export function progressReporter(
+  update: (text: string, percent?: number) => Promise<void>,
+  title: string,
+  now: () => number = Date.now,
+): (progress: DownloadProgress | { stage: "place" }) => void {
+  let last = "";
+  let at = -Infinity;
+  return (progress) => {
+    const percent = progress.stage === "download" ? (progress.percent === undefined ? undefined : Math.floor(progress.percent)) : 100;
+    const doing = progress.stage === "download" ? "Getting" : progress.stage === "convert" ? "Converting" : "Placing";
+    const key = `${doing} ${percent}`;
+    if (key === last || (progress.stage === "download" && percent !== 100 && now() - at < PROGRESS_EVERY_MS)) return;
+    last = key;
+    at = now();
+    void Promise.resolve(update(`${doing} "${title}"…`, percent)).catch(() => undefined);
+  };
 }

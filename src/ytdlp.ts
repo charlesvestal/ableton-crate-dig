@@ -13,8 +13,11 @@ export interface RunResult {
   aborted?: boolean;
 }
 
-/** Runs a program; `signal` stops it (Cancel in the progress dialog). */
-export type Run = (cmd: string, args: string[], timeoutMs: number, signal?: AbortSignal) => Promise<RunResult>;
+/**
+ * Runs a program; `signal` stops it (Cancel in the progress dialog). `onOutput` gets its
+ * standard output as it arrives.
+ */
+export type Run = (cmd: string, args: string[], timeoutMs: number, signal?: AbortSignal, onOutput?: (text: string) => void) => Promise<RunResult>;
 
 /** Throws an AbortError when `signal` has fired. */
 export function throwIfCancelled(signal: AbortSignal | undefined): void {
@@ -40,14 +43,15 @@ type Env = Record<string, string | undefined>;
  * program's own folder and the package managers' folders are added: yt-dlp needs deno
  * (to pass YouTube's checks) and ffmpeg (to fix up the audio file) from there.
  */
-export const execRun: Run = (cmd, args, timeoutMs, signal) =>
+export const execRun: Run = (cmd, args, timeoutMs, signal, onOutput) =>
   new Promise((resolve) => {
     if (signal?.aborted) return resolve({ ok: false, stdout: "", stderr: "", error: "Cancelled", aborted: true });
     const env = toolEnv(process.env, cmd);
-    execFile(cmd, args, { timeout: timeoutMs, maxBuffer: 16 * 1024 * 1024, env, signal }, (error, stdout, stderr) => {
+    const child = execFile(cmd, args, { timeout: timeoutMs, maxBuffer: 16 * 1024 * 1024, env, signal }, (error, stdout, stderr) => {
       const aborted = Boolean(signal?.aborted);
       resolve({ ok: !error, stdout: String(stdout), stderr: String(stderr), error: error ? error.message : "", ...(aborted ? { aborted } : {}) });
     });
+    if (onOutput) child.stdout?.on("data", (chunk) => onOutput(String(chunk)));
   });
 
 /** How programs and PATH work on a platform. */
@@ -203,6 +207,15 @@ function lastLine(text: string): string {
   return text.split("\n").map((line) => line.trim()).filter(Boolean).pop() ?? "";
 }
 
+/** Before each progress line yt-dlp prints for us. */
+const PROGRESS_MARK = "crate-dig-progress";
+
+/** The last percentage in a piece of yt-dlp's output ("crate-dig-progress  42.3%"), or null. */
+export function ytDlpPercent(output: string): number | null {
+  const all = [...output.matchAll(new RegExp(`${PROGRESS_MARK}\\s+(\\d+(?:\\.\\d+)?)%`, "g"))];
+  return all.length ? Number(all[all.length - 1][1]) : null;
+}
+
 /**
  * Downloads a YouTube video's best audio stream to `<folder>/<baseName>.<ext>` (M4A when
  * YouTube has it) and returns the file path yt-dlp reports. Turning it into WAV is left
@@ -217,8 +230,15 @@ export async function downloadYouTube(
   pause: (ms: number) => Promise<void> = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
   platform: string = process.platform,
   signal?: AbortSignal,
+  onPercent?: (percent: number) => void,
 ): Promise<string> {
   throwIfCancelled(signal);
+  const onOutput = onPercent
+    ? (text: string) => {
+        const percent = ytDlpPercent(text);
+        if (percent !== null) onPercent(percent);
+      }
+    : undefined;
   const windows = platform === "win32";
   const args = [
     "-f",
@@ -232,26 +252,28 @@ export async function downloadYouTube(
     "-o",
     // yt-dlp reads % in the output name as a template field; %% is a literal %.
     platformTools(platform).path.join(folder, `${baseName.replace(/%/g, "%%")}.%(ext)s`),
+    // Progress on lines of its own, before the file path.
+    ...(onPercent ? ["--progress", "--newline", "--progress-template", `download:${PROGRESS_MARK} %(progress._percent_str)s`] : []),
     "--print",
     "after_move:filepath",
     `https://www.youtube.com/watch?v=${youtubeId}`,
   ];
-  let result = await run(ytDlp, args, YTDLP_TIMEOUT_MS, signal);
+  let result = await run(ytDlp, args, YTDLP_TIMEOUT_MS, signal, onOutput);
   throwIfCancelled(signal);
   // YouTube refuses a download now and then (HTTP 403); another try usually works.
   for (let retry = 1; retry <= FORBIDDEN_RETRIES && !result.ok && isForbidden(result.stderr); retry++) {
     await pause(1500 * retry);
     throwIfCancelled(signal);
-    result = await run(ytDlp, args, YTDLP_TIMEOUT_MS, signal);
+    result = await run(ytDlp, args, YTDLP_TIMEOUT_MS, signal, onOutput);
     throwIfCancelled(signal);
   }
   if (!result.ok && isForbidden(result.stderr)) {
     // An old yt-dlp gets refused far more often; it says so in its own warning.
     if (/older than \d+ days/.test(result.stderr)) {
       const update = windows ? "in a terminal: winget upgrade yt-dlp.yt-dlp" : "in Terminal: brew upgrade yt-dlp";
-      throw new Error(`YouTube refused the download (HTTP 403), and yt-dlp says it is out of date. Update it (${update}), then try Use This again.`);
+      throw new Error(`YouTube refused the download (HTTP 403), and yt-dlp says it is out of date. Update it (${update}), then try “Use This” again.`);
     }
-    throw new Error("YouTube refused the download (HTTP 403). It does that now and then: try Use This again, or dig another record.");
+    throw new Error("YouTube refused the download (HTTP 403). It does that now and then: try “Use This” again, or dig another record.");
   }
   if (!result.ok && isUnavailable(result.stderr)) {
     throw new Error("This YouTube video isn't available (removed, private or blocked where you are). Dig another record.");

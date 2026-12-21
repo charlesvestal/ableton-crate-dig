@@ -141,10 +141,13 @@ describe("Freesound loops", () => {
     expect(parseFreesoundSound(fixture("freesound-search.json").results[1])?.loop).toBe(true);
   });
 
-  it("leaves other sounds unmarked, drum-loop alone included", () => {
+  it("marks kinds of loop too, and leaves other sounds unmarked", () => {
+    const sound = (...tags: string[]) => parseFreesoundSound({ id: 1, name: "x", tags, previews: { "preview-hq-mp3": "https://a" } });
+    for (const tag of ["drum-loop", "Loops", "seamless-loop", "loopable"]) expect(sound(tag)?.loop).toBe(true);
+    for (const tag of ["one-shot", "loophole", "no-loopback"]) expect(sound(tag)).not.toHaveProperty("loop");
     expect(parseFreesoundSound(fixture("freesound-search.json").results[0])).not.toHaveProperty("loop");
-    expect(parseFreesoundSound({ id: 1, name: "x", tags: ["drum-loop"], previews: { "preview-hq-mp3": "https://a" } })).not.toHaveProperty("loop");
   });
+
 });
 
 describe("original files", () => {

@@ -14,6 +14,7 @@ import {
   type Settings,
   type UsedRecord,
   USED_LIMIT,
+  type Fetch,
 } from "../model.js";
 import { normalizeSettings } from "../protocol.js";
 import { MODE_NAMES, MODE_SOURCES, recordSource, SOURCE_LABELS, takesPart } from "../sources/combined.js";
@@ -245,11 +246,11 @@ export { recordSource };
 
 /**
  * "via Netlabels" for the record card. Discogs records say their audio is a YouTube upload,
- * which may not match the exact pressing: "via Discogs · audio from YouTube".
+ * which may not match the exact pressing: "via Discogs · YouTube".
  */
 export function viaLabel(record: DigRecord): string {
   const via = `via ${SOURCE_LABELS[recordSource(record)]}`;
-  return record.source === "discogs" ? `${via} · audio from YouTube` : via;
+  return record.source === "discogs" ? `${via} · YouTube` : via;
 }
 
 /** The status after a dig: "via Discogs · 14,515 matches". */
@@ -284,8 +285,21 @@ export function discName(record: DigRecord): string {
 export function previewErrorMessage(record: DigRecord): string {
   // Some Commons formats (Opus, FLAC in some players) don't play in Live's web view, but download fine.
   return record.source === "wikimedia"
-    ? "Can't preview this file here; Use This still works."
-    : "Couldn't play this record's audio. Dig again.";
+    ? "Can't preview this file here; “Use This” still works."
+    : "Couldn't load this record's audio. Press play to try again.";
+}
+
+/**
+ * Whether the file at `url` is really gone (404 or 410). A server error, no connection or a
+ * server that won't say counts as not gone: the file may load next time.
+ */
+export async function isFileMissing(fetch: Fetch, url: string): Promise<boolean> {
+  try {
+    const { status } = await fetch(url, { method: "HEAD", signal: AbortSignal.timeout(8000) });
+    return status === 404 || status === 410;
+  } catch {
+    return false;
+  }
 }
 
 /** An http(s) URL, or "" for anything else (javascript:, data: and so on). */
@@ -309,6 +323,23 @@ export function seekFraction(x: number, left: number, width: number): number {
 /** "Artist – Title" for a history chip. */
 export function chipLabel(record: DigRecord): string {
   return [record.artist, record.title].filter(Boolean).join(" – ") || record.id;
+}
+
+/** "Title – Artist" for a History chip: the title comes first, since many records share an artist or a station. */
+export function historyLabel(record: DigRecord): string {
+  return [record.title, record.artist].filter(Boolean).join(" – ") || record.id;
+}
+
+/** A record's cover, or "" for none. archive.org's /services/img/ gives a grey music note when an item has no picture: none, then. */
+export function coverUrl(record: DigRecord): string {
+  const url = safeUrl(record.cover);
+  return /^https?:\/\/archive\.org\/services\/img\//i.test(url) ? "" : url;
+}
+
+/** `list` with `item` put back at `index`, for Undo; unchanged when `has` finds it there already. */
+export function restoreAt<T>(list: readonly T[], item: T, index: number, has: (other: T) => boolean): T[] {
+  if (list.some(has)) return [...list];
+  return [...list.slice(0, index), item, ...list.slice(index)];
 }
 
 /**
@@ -335,6 +366,7 @@ export function buildResult(
     freesoundOriginals: settings.freesoundOriginals,
     ytDlpPath: settings.ytDlpPath.trim(),
     autoplay: settings.autoplay,
+    volume: settings.volume,
     wav: settings.wav,
     usedThisProject: settings.usedThisProject,
   };
@@ -565,7 +597,7 @@ export function thumbUrl(record: DigRecord): string {
   if (record.source === "discogs" && record.youtubeId && /^[\w-]{6,20}$/.test(record.youtubeId)) {
     return `https://i.ytimg.com/vi/${record.youtubeId}/mqdefault.jpg`;
   }
-  return safeUrl(record.cover);
+  return coverUrl(record);
 }
 
 /** A row's second line: "1931 · via Archive 78s · CC BY 3.0", leaving out empty parts. */
@@ -573,9 +605,9 @@ export function rowMeta(record: DigRecord): string {
   return [record.year, `via ${SOURCE_LABELS[recordSource(record)]}`, record.license ? licenseName(record.license) : ""].filter(Boolean).join(" · ");
 }
 
-/** A Used row's second line: rowMeta, then the project, where it went and when. */
+/** A Used row's second line: where it went, when, and the project; what matters most comes first, since the end can be cut off. */
 export function usedRowMeta(entry: UsedRecord, now: number = Date.now()): string {
-  return [rowMeta(entry.record), entry.project, entry.target, formatUsedTime(entry.usedAt, now)].filter(Boolean).join(" · ");
+  return [entry.target, formatUsedTime(entry.usedAt, now), entry.project].filter(Boolean).join(" · ");
 }
 
 export type CrateTab = "saved" | "used";
@@ -588,7 +620,7 @@ export function crateEmptyText(tab: CrateTab, why: "empty" | "filter" | "project
   if (tab === "saved") return why === "empty" ? "Nothing saved yet. Press the bookmark or S on a record to save it." : "No saved records match the filter.";
   switch (why) {
     case "empty":
-      return "Nothing used yet. Records you bring into the Set with Use This show here.";
+      return "Nothing used yet. Records you bring into the Set with “Use This” show here.";
     case "filter":
       return "No used records match the filter.";
     case "project":

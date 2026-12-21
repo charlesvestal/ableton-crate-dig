@@ -39,6 +39,8 @@ export class SourceError extends Error {
   constructor(
     message: string,
     readonly kind: "network" | "server" | "refused",
+    /** It took longer than the time limit: a second try would likely hang too. */
+    readonly timedOut = false,
   ) {
     super(message);
     this.name = "SourceError";
@@ -120,20 +122,59 @@ export async function digSource(query: SourceQuery, keys: Keys, fetch: Fetch, ra
   }
 }
 
+/**
+ * How long one request may take, headers and body, before its source counts as not
+ * answering. A dig from archive.org makes two or three requests, some of several seconds.
+ */
+export const REQUEST_LIMIT_MS = 15_000;
+
+/** A request took longer than its time limit. */
+class TimeLimitError extends Error {}
+
+/** `fetch` with a time limit on each request, also stopped when `stop` fires. */
+function limitedFetch(fetch: Fetch, ms: number, stop?: AbortSignal): Fetch {
+  return async (url, init) => {
+    if (stop?.aborted) throw stoppedError();
+    const limit = new AbortController();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const expired = new Promise<never>((_resolve, reject) => {
+      timer = setTimeout(() => {
+        reject(new TimeLimitError());
+        limit.abort();
+      }, ms);
+    });
+    expired.catch(() => undefined); // it may expire with nobody waiting
+    const signal = stop ? AbortSignal.any([stop, limit.signal]) : limit.signal;
+    try {
+      const res = await Promise.race([fetch(url, { ...init, signal }), expired]);
+      if (!res.ok) clearTimeout(timer);
+      const json = async () => {
+        try {
+          return await Promise.race([res.json(), expired]);
+        } finally {
+          clearTimeout(timer);
+        }
+      };
+      return { ok: res.ok, status: res.status, json };
+    } catch (error) {
+      clearTimeout(timer);
+      throw error;
+    }
+  };
+}
+
+/** The error of a dig that was stopped. */
+function stoppedError(): Error {
+  const error = new Error("Stopped");
+  error.name = "AbortError";
+  return error;
+}
+
 /** A record from a combined crate, and the source it came from. */
 export interface CombinedDig extends Dig {
   source: CrateSource;
 }
 
-/**
- * Digs one record from the settings' crate (Records or Sounds). `available` lists the
- * sources that are on and set up. Of those that take part with these filters, one is picked
- * at random with equal odds; if it fails (finds nothing, or an error), the rest are tried in
- * random order. `sizes` caches each source's number of matches by source and filters.
- *
- * When every source finds nothing, throws NoMatchError naming the filters. When one failed
- * for another reason, throws that source's error instead.
- */
 /**
  * A provider a crate dig is about to search. `previous` is the one it searched before and
  * why it moved on: "none" (no match, or nothing playable), "error" (it didn't answer:
@@ -144,6 +185,17 @@ export interface DigStep {
   previous?: { source: CrateSource; outcome: "none" | "error" | "refused" };
 }
 
+/**
+ * Digs one record from the settings' crate (Records or Sounds). `available` lists the
+ * sources that are on and set up. Of those that take part with these filters, one is picked
+ * at random with equal odds; if it fails (finds nothing, an error, or no answer within the
+ * time limit), the rest are tried in random order. `sizes` caches each source's number of
+ * matches by source and filters.
+ *
+ * When a source finds nothing, throws NoMatchError naming the filters and the sources that
+ * failed. When every source failed, throws the first error. When `limits.signal` fires, its
+ * requests are aborted, no other source is tried and it throws an AbortError.
+ */
 export async function digCombined(
   settings: Settings,
   available: readonly CrateSource[],
@@ -151,7 +203,10 @@ export async function digCombined(
   random: Random = Math.random,
   sizes: Map<string, number> = new Map(),
   onProgress?: (step: DigStep) => void,
+  limits: { signal?: AbortSignal; requestMs?: number } = {},
 ): Promise<CombinedDig> {
+  const { signal } = limits;
+  const limited = limitedFetch(fetch, limits.requestMs ?? REQUEST_LIMIT_MS, signal);
   const eligible = available.filter((s) => takesPart(s, settings));
   if (eligible.length === 0) throw new Error(noSourceMessage(settings, available));
 
@@ -166,14 +221,16 @@ export async function digCombined(
   let offline = 0;
   let previous: DigStep["previous"];
   for (const source of order) {
+    if (signal?.aborted) throw stoppedError();
     onProgress?.(previous ? { source, previous } : { source });
     const query = sourceQuery(source, settings);
     const key = sizeKey(source, query);
     try {
-      const dig = await digSource(query, settings, fetch, random, sizes.get(key));
+      const dig = await digSource(query, settings, limited, random, sizes.get(key));
       sizes.set(key, dig.total);
       return { ...dig, source };
     } catch (error) {
+      if (signal?.aborted) throw stoppedError();
       if (error instanceof NoMatchError) {
         noMatch++;
         previous = { source, outcome: "none" };
@@ -301,7 +358,8 @@ const WIKIMEDIA_RETRY_MS = 500;
 async function withOneRetry<T>(run: () => Promise<T>): Promise<T> {
   try {
     return await run();
-  } catch {
+  } catch (error) {
+    if (error instanceof SourceError && error.timedOut) throw error;
     await new Promise((resolve) => setTimeout(resolve, WIKIMEDIA_RETRY_MS));
     return run();
   }
@@ -365,7 +423,8 @@ async function getJson(
   let res: Awaited<ReturnType<Fetch>>;
   try {
     res = await fetch(url, headers ? { headers } : undefined);
-  } catch {
+  } catch (error) {
+    if (error instanceof TimeLimitError) throw new SourceError(serverDownMessage(name), "server", true);
     throw new SourceError(networkErrorMessage(name), "network");
   }
   if (allow404 && res.status === 404) return undefined;
@@ -373,8 +432,8 @@ async function getJson(
   let json: unknown;
   try {
     json = await res.json();
-  } catch {
-    throw new SourceError(serverDownMessage(name), "server");
+  } catch (error) {
+    throw new SourceError(serverDownMessage(name), "server", error instanceof TimeLimitError);
   }
   // archive.org and Europeana send an error string; MediaWiki sends { code, info }.
   const error = json && typeof json === "object" ? (json as { error?: unknown }).error : undefined;

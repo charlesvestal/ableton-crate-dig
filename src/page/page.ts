@@ -45,6 +45,9 @@ import {
   availableSources,
   buildResult,
   chipLabel,
+  historyLabel,
+  coverUrl,
+  restoreAt,
   freesoundLoginText,
   formatTime,
   COPIED_TOAST,
@@ -54,6 +57,7 @@ import {
   discName,
   modeName,
   previewErrorMessage,
+  isFileMissing,
   digAheadFits,
   digKey,
   ffmpegHint,
@@ -113,6 +117,7 @@ interface YTPlayer {
   stopVideo(): void;
   pauseVideo(): void;
   seekTo(seconds: number, allowSeekAhead: boolean): void;
+  setVolume(percent: number): void;
   getCurrentTime(): number;
   getDuration(): number;
   setSize(width: number, height: number): void;
@@ -153,7 +158,7 @@ function $<T extends HTMLElement = HTMLElement>(id: string): T {
   return el as T;
 }
 
-const HINT = "Space digs · P plays · R restarts · S saves · M My Crate · Enter uses · Esc cancels";
+const HINT = "Space digs · P plays · R restarts · S saves · M My Crate · Enter uses · Esc closes";
 
 const ui = {
   modeSwitch: $("mode-switch"),
@@ -204,6 +209,7 @@ const ui = {
   urlText: $("url-text"),
   toast: $("toast"),
   toastText: $("toast-text"),
+  toastUndo: $<HTMLButtonElement>("toast-undo"),
   toastOk: $("toast-ok"),
   player: $("player"),
   play: $<HTMLButtonElement>("play"),
@@ -225,6 +231,7 @@ const ui = {
   ytElapsed: $("yt-elapsed"),
   ytDuration: $("yt-duration"),
   audio: $<HTMLAudioElement>("audio"),
+  volumes: [...document.querySelectorAll<HTMLInputElement>(".volume-slider")],
   settings: $("settings"),
   discogsToken: $<HTMLInputElement>("discogs-token"),
   europeanaKey: $<HTMLInputElement>("europeana-key"),
@@ -331,6 +338,8 @@ interface DigAhead {
   dig: CombinedDig | null | undefined;
   /** The provider it is searching, for the digging toast if the user digs before it lands. */
   step: DigStep | null;
+  /** Aborts its requests, when it is dropped or stopped. */
+  abort: AbortController;
 }
 let ahead: DigAhead | null = null;
 /** Each source's number of matches by source and filters, so a dig can skip the search that only counts. */
@@ -393,7 +402,7 @@ function setSelect(select: HTMLSelectElement, value: string): void {
 function focusKind(target: EventTarget | null): FocusKind {
   if (!(target instanceof HTMLElement)) return "other";
   if (target instanceof HTMLSelectElement) return "select";
-  if (target.getAttribute("role") === "slider") return "slider";
+  if (target.getAttribute("role") === "slider" || (target instanceof HTMLInputElement && target.type === "range")) return "slider";
   if (target.classList.contains("row")) return "row";
   const textField =
     (target instanceof HTMLInputElement && target.type !== "checkbox" && target.type !== "radio") ||
@@ -628,6 +637,7 @@ function applySettingsToUi(): void {
   ui.freesoundKey.value = settings.freesoundKey;
   ui.ytDlpPath.value = settings.ytDlpPath;
   ui.autoplay.checked = settings.autoplay;
+  applyVolume();
   ui.wav.checked = settings.wav && ffmpegFound;
   ui.wav.disabled = !ffmpegFound;
   ui.wavHint.textContent = ffmpegFound
@@ -669,7 +679,7 @@ function update(): void {
     ui.setupSteps.replaceChildren(...items.map((text) => Object.assign(document.createElement("li"), { textContent: text })));
   }
   // The first dig of a new crate runs as the dialog opens: say so instead of "press Dig!".
-  ui.emptyTitle.textContent = shuffling ? "Digging up your first record…" : "Nothing in the crate yet";
+  ui.emptyTitle.textContent = shuffling ? "Digging up your first record…" : "Nothing dug up yet";
   show(ui.emptyHint, !shuffling);
   const hasRecord = !blocked && current !== null;
   show(ui.setup, blocked);
@@ -699,18 +709,22 @@ function update(): void {
   renderSourceSwitches();
 }
 
-/** The drawn record's label: the cover photo if there is one, else the label name and title. */
+/** The drawn record's label: the label name and title, then the cover photo once it has loaded. */
 function setDiscImage(url: string): void {
+  showDiscImage(false);
   if (url) ui.discImg.src = url;
   else ui.discImg.removeAttribute("src");
-  show(ui.discImg, Boolean(url));
-  ui.discLabel.classList.toggle("has-image", Boolean(url));
-  show(ui.discName, !url);
-  show(ui.discTitle, !url);
+}
+
+function showDiscImage(loaded: boolean): void {
+  show(ui.discImg, loaded);
+  ui.discLabel.classList.toggle("has-image", loaded);
+  show(ui.discName, !loaded);
+  show(ui.discTitle, !loaded);
 }
 
 function renderCard(record: DigRecord): void {
-  const cover = safeUrl(record.cover);
+  const cover = coverUrl(record);
   // Wikimedia Commons has no covers: it gets the drawn record with a short label name.
   const kind = coverKind(record);
   show(ui.disc, kind === "disc");
@@ -737,6 +751,7 @@ function renderCard(record: DigRecord): void {
   ui.title.textContent = record.title || "Untitled";
   ui.artist.textContent = record.artist || "Unknown artist";
   ui.via.textContent = viaLabel(record);
+  ui.via.title = record.source === "discogs" ? "The audio is a YouTube upload linked on Discogs; it may not match the exact pressing." : "";
   const gone = isGone(record);
   ui.detailLine.textContent = gone ? "Not available any more" : (record.detail ?? "");
   ui.detailLine.classList.toggle("gone", gone);
@@ -773,12 +788,24 @@ function isGone(record: DigRecord | null): boolean {
   return record !== null && goneRecords.has(recordKey(record));
 }
 
-/** The record on show couldn't load: if it is saved, it is gone (see goneRecords). Returns whether it was marked. */
+/**
+ * After a saved record's audio failed to load: marks it gone only when its file really isn't
+ * there any more, not when the server had a bad moment. Returns whether it was marked.
+ */
+async function checkGone(record: DigRecord): Promise<boolean> {
+  const url = safeUrl(record.audioUrl);
+  if (!url || !isSaved(saved, record) || !(await isFileMissing(window.fetch.bind(window), url))) return false;
+  return markGone(record);
+}
+
+/** Marks a saved record as gone (see goneRecords). Returns whether it was marked. */
 function markGone(record: DigRecord): boolean {
   if (!isSaved(saved, record)) return false;
   goneRecords.add(recordKey(record));
-  if (current && sameRecord(current, record)) renderCard(record);
-  setStatus("Not available any more. It stays in Saved until you remove it.", true);
+  if (current && sameRecord(current, record)) {
+    renderCard(record);
+    setStatus("Not available any more. It stays in Saved until you remove it.", true);
+  }
   update();
   return true;
 }
@@ -787,11 +814,38 @@ function markGone(record: DigRecord): boolean {
 function toggleSave(): void {
   if (!current || ui.record.classList.contains("hidden")) return;
   commitNote();
+  if (isSaved(saved, current)) return unsave(current);
   const next = toggleSaved(saved, current, Date.now());
   if (next.result === "full") return setStatus(SAVED_FULL, true);
   saved = next.saved;
-  setStatus(next.result === "added" ? "Saved." : "Removed from Saved.");
+  setStatus("Saved.");
   update();
+}
+
+/** Removes a record from Saved; the toast's Undo puts it back where it was, with its note. */
+function unsave(record: DigRecord): void {
+  const index = saved.findIndex((s) => sameRecord(s.record, record));
+  if (index < 0) return;
+  const entry = saved[index];
+  saved = removeSaved(saved, record);
+  update();
+  showToast("Removed from Saved.", true, () => {
+    saved = restoreAt(saved, entry, index, (s) => sameRecord(s.record, record));
+    update();
+  });
+}
+
+/** Removes one use from Used, with Undo. */
+function unuse(entry: UsedRecord): void {
+  const index = used.indexOf(entry);
+  if (index < 0) return;
+  used = removeUsed(used, entry);
+  usedChanged = true;
+  update();
+  showToast("Removed from Used.", true, () => {
+    used = restoreAt(used, entry, index, (u) => u === entry);
+    update();
+  });
 }
 
 /** Keeps what is in the note field as the note of the record on show, if it is saved. */
@@ -850,11 +904,12 @@ function renderHistory(): void {
         if (current && sameRecord(record, current)) chip.classList.add("current");
         const text = document.createElement("span");
         text.className = "chip-text";
-        text.textContent = chipLabel(record);
+        text.textContent = historyLabel(record);
         chip.append(chipRing(record), text);
-        chip.title = chipLabel(record);
+        chip.title = historyLabel(record);
         chip.addEventListener("click", () => {
           returnToCrate = false;
+          setStatus("");
           showRecord(record, settings.autoplay);
           update();
         });
@@ -1115,6 +1170,7 @@ function crateRow(row: Row, index: number, now: number): HTMLElement {
   save.title = isOn ? "Remove from Saved" : "Save";
   save.addEventListener("click", (event) => {
     event.stopPropagation();
+    if (isSaved(saved, record)) return unsave(record);
     const next = toggleSaved(saved, record, Date.now());
     if (next.result === "full") return showToast(SAVED_FULL, false);
     saved = next.saved;
@@ -1138,24 +1194,14 @@ function crateRow(row: Row, index: number, now: number): HTMLElement {
     previewRow(record);
   });
   actions.append(play);
-  if (crateTab === "saved") {
-    const remove = rowButton("row-remove", `Remove ${chipLabel(record)} from Saved`, "×");
-    remove.title = "Remove from Saved";
-    remove.addEventListener("click", (event) => {
-      event.stopPropagation();
-      saved = removeSaved(saved, record);
-      update();
-    });
-    actions.append(remove);
-  } else if (row.used) {
+  // In Saved the bookmark removes the record; Used has a × for one use.
+  if (row.used) {
     const entry = row.used;
     const remove = rowButton("row-remove", `Remove ${chipLabel(record)} from Used`, "×");
     remove.title = "Remove from Used";
     remove.addEventListener("click", (event) => {
       event.stopPropagation();
-      used = removeUsed(used, entry);
-      usedChanged = true;
-      update();
+      unuse(entry);
     });
     actions.append(remove);
   }
@@ -1300,12 +1346,14 @@ function setBehind(covered: boolean): void {
   ui.modeSwitch.inert = covered;
   ui.modeSwitch.classList.toggle("off", covered);
   for (const el of [ui.filters, ui.panel, ui.footer]) el.inert = covered && crateOpen();
+  ui.footer.classList.toggle("covered", covered);
 }
 
 /** Opens a row's record in the dig view's card. Back returns to My Crate on the same tab and scroll. */
 function openRow(record: DigRecord, autoplay = settings.autoplay): void {
   toggleCrate(false);
   returnToCrate = true;
+  setStatus("");
   showRecord(record, autoplay);
   update();
 }
@@ -1345,11 +1393,9 @@ function wireRowAudio(): void {
     const record = [...saved.map((s) => s.record), ...used.map((u) => u.record)].find((r) => recordKey(r) === previewKey);
     stopPreview();
     if (!record) return;
-    if (record.source !== "wikimedia" && isSaved(saved, record)) {
-      goneRecords.add(recordKey(record));
-      showToast("Not available any more. It stays in Saved until you remove it.", false);
-      update();
-    } else showToast(previewErrorMessage(record), false);
+    void checkGone(record).then((gone) =>
+      showToast(gone ? "Not available any more. It stays in Saved until you remove it." : previewErrorMessage(record), false),
+    );
   });
 }
 
@@ -1431,6 +1477,20 @@ function renderPlayer(): void {
   ui.track.classList.toggle("loading", duration === 0);
 }
 
+/** Sets every player, and both volume sliders, to the volume in the settings. */
+function applyVolume(): void {
+  ui.audio.volume = settings.volume;
+  ui.rowAudio.volume = settings.volume;
+  ytPlayer?.setVolume(Math.round(settings.volume * 100));
+  for (const slider of ui.volumes) slider.value = String(Math.round(settings.volume * 100));
+}
+
+/** Plays `a`; after a failed load, loads it again first. */
+function playAudio(a: HTMLAudioElement): void {
+  if (a.error) a.load();
+  a.play().catch(() => {});
+}
+
 /** Plays or pauses the current record, audio or YouTube. */
 function togglePlay(): void {
   if (!current || ui.record.classList.contains("hidden")) return;
@@ -1442,7 +1502,7 @@ function togglePlay(): void {
   }
   const a = ui.audio;
   if (!a.getAttribute("src")) return;
-  if (a.paused || a.ended) a.play().catch(() => {});
+  if (a.paused || a.ended || a.error) playAudio(a);
   else a.pause();
 }
 
@@ -1472,6 +1532,7 @@ function seekTo(clientX: number): void {
 
 /** A cover that fails to load falls back to the drawn label or the plain tile, not a broken image. */
 function wireCovers(): void {
+  ui.discImg.addEventListener("load", () => showDiscImage(true));
   ui.discImg.addEventListener("error", () => {
     if (ui.discImg.getAttribute("src")) setDiscImage("");
   });
@@ -1487,12 +1548,19 @@ function wirePlayer(): void {
     ui.audio.addEventListener(type, renderPlayer);
   }
   ui.audio.addEventListener("error", () => {
-    if (ui.audio.getAttribute("src") && current && current.source !== "discogs") {
-      // A saved record whose audio fails is gone; Commons files may just not preview here, so they aren't.
-      if (current.source !== "wikimedia" && markGone(current)) return;
-      setStatus(previewErrorMessage(current), true);
-    }
+    const record = current;
+    if (!ui.audio.getAttribute("src") || !record || record.source === "discogs") return;
+    setStatus(previewErrorMessage(record), true);
+    void checkGone(record);
   });
+  for (const slider of ui.volumes) {
+    slider.addEventListener("input", () => {
+      settings.volume = Number(slider.value) / 100;
+      applyVolume();
+    });
+    // Back to the page after a drag, so Space digs. Arrow keys keep focus.
+    slider.addEventListener("pointerup", () => slider.blur());
+  }
   ui.play.addEventListener("click", togglePlay);
   ui.restart.addEventListener("click", restart);
   ui.ytPlay.addEventListener("click", togglePlay);
@@ -1505,6 +1573,12 @@ function wirePlayer(): void {
   });
   ui.track.addEventListener("pointermove", (event) => {
     if (dragging) seekTo(event.clientX);
+  });
+  ui.track.addEventListener("keydown", (event) => {
+    const step = event.key === "ArrowRight" ? 5 : event.key === "ArrowLeft" ? -5 : 0;
+    if (!step || !Number.isFinite(ui.audio.duration)) return;
+    event.preventDefault();
+    ui.audio.currentTime = Math.min(ui.audio.duration, Math.max(0, ui.audio.currentTime + step));
   });
   const stop = () => (dragging = false);
   ui.track.addEventListener("pointerup", stop);
@@ -1564,12 +1638,17 @@ function youtube(): Promise<YTPlayer> {
         events: {
           onReady: (event) => {
             ytPlayer = event.target;
+            applyVolume();
             event.target.setSize(ui.ytBox.clientWidth || 256, ui.ytBox.clientHeight || 144);
             resolve(event.target);
           },
           onStateChange: (event) => onYtState(event.data),
           onError: (event) => {
             if (current?.source === "discogs") {
+              if (![100, 101, 150].includes(event.data)) {
+                setStatus("Couldn't play this video. Press play to try again.", true);
+                return;
+              }
               // 100: removed or private; 101 and 150: the owner doesn't allow it here. The
               // download would be refused too, so Use This is off for this record.
               unplayableYoutubeId = current.youtubeId ?? null;
@@ -1655,13 +1734,16 @@ function showRecord(record: DigRecord, autoplay: boolean): void {
 async function dig(onProgress?: (step: DigStep) => void, signal?: AbortSignal): Promise<CombinedDig> {
   await ensureFreshLogin();
   const snapshot: Settings = structuredClone(settings);
-  const fetch: typeof window.fetch = signal ? (url, init) => window.fetch(url, { ...init, signal }) : window.fetch.bind(window);
-  return digCombined(snapshot, available(), fetch, Math.random, crateSizes, onProgress);
+  return digCombined(snapshot, available(), window.fetch.bind(window), Math.random, crateSizes, onProgress, { signal });
 }
 
 /** The dig the user started, so Stop can abort it; a new number makes a late result count for nothing. */
 let digController: AbortController | null = null;
 let digRun = 0;
+/** The dig key the running dig was started with. */
+let runKey = "";
+/** Starts the dig over after the mode or a filter changed while it ran. */
+let restartTimer = 0;
 
 /** Resolves with `promise`, or rejects as soon as `signal` aborts. */
 function untilAborted<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
@@ -1676,9 +1758,11 @@ function untilAborted<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
 function stopDig(): void {
   if (!shuffling) return;
   digRun++;
+  clearTimeout(aheadTimer); // a dig ahead about to start for the filters just typed
   digController?.abort();
   digController = null;
   shuffling = false;
+  toastWatch?.abort.abort(); // the dig ahead it was waiting for
   toastWatch = null;
   hideDigToast();
   setStatus("Stopped.");
@@ -1690,11 +1774,11 @@ function digAhead(): void {
   clearTimeout(aheadTimer);
   const key = digKey(settings, available());
   if (!shouldDigAhead({ loaded, closed, digging: shuffling, blocked: available().length === 0, pendingKey: ahead?.key ?? null, key })) return;
-  const entry: DigAhead = { key, done: Promise.resolve(), dig: undefined, step: null };
+  const entry: DigAhead = { key, done: Promise.resolve(), dig: undefined, step: null, abort: new AbortController() };
   entry.done = dig((step) => {
     entry.step = step;
     if (toastWatch === entry) setDigStep(step);
-  }).then(
+  }, entry.abort.signal).then(
     (result) => void (entry.dig = result),
     () => void (entry.dig = null), // dig normally on the next press instead
   );
@@ -1702,9 +1786,23 @@ function digAhead(): void {
   renderAhead();
 }
 
-/** The mode, a filter, a source switch or a key changed: drop a record dug ahead for the old settings, and dig ahead again soon. */
+/**
+ * The mode, a filter, a source switch or a key changed: drop a record dug ahead for the old
+ * settings, and dig ahead again soon. A dig that is running starts over with the new ones.
+ */
 function settingsChanged(): void {
-  if (ahead && !digAheadFits(ahead.key, digKey(settings, available()))) {
+  const key = digKey(settings, available());
+  if (shuffling && runKey !== key) {
+    stopDig();
+    // Waits for a pause in typing; a menu or the mode switch starts over at once.
+    const typing = focusKind(document.activeElement) === "text" || settingsOpen();
+    clearTimeout(restartTimer);
+    restartTimer = window.setTimeout(() => {
+      if (!shuffling && !closed) void doShuffle();
+    }, typing ? AHEAD_DELAY_MS : 0);
+  }
+  if (ahead && !digAheadFits(ahead.key, key)) {
+    ahead.abort.abort();
     ahead = null;
     renderAhead();
   }
@@ -1795,12 +1893,14 @@ function failDigToast(message: string): void {
 /**
  * Dig!: shows the record dug ahead if there is one, at once and without the toast. If it is
  * still digging, the toast shows until it lands; otherwise it digs now, with the toast.
- * Dig! is busy (disabled) while a dig runs, so presses don't start a second one.
+ * While a dig runs, Dig! reads Stop and stops it, so presses never start a second one.
  */
 async function doShuffle(): Promise<void> {
+  clearTimeout(restartTimer);
   if (shuffling) return stopDig();
   if (ui.shuffle.disabled) return;
   const run = ++digRun;
+  runKey = digKey(settings, available());
   digController = new AbortController();
   const signal = digController.signal;
   const mode = settings.mode;
@@ -1822,7 +1922,7 @@ async function doShuffle(): Promise<void> {
       toastWatch = null;
       if (!ui.digToast.classList.contains("shown") || ui.digToast.classList.contains("error")) startDigToast(null);
       else setDigStep(null);
-      result = await untilAborted(dig(setDigStep, signal), signal);
+      result = await untilAborted(dig((step) => void (run === digRun && setDigStep(step)), signal), signal);
     }
     if (run !== digRun) return;
     hideDigToast();
@@ -1866,7 +1966,9 @@ function takeLoginNote(): string {
 function goBack(): void {
   if (returnToCrate) return toggleCrate(true);
   const previous = previousRecord(history, current);
-  if (previous) showRecord(previous, settings.autoplay);
+  if (!previous) return;
+  setStatus(""); // the last status was about another record
+  showRecord(previous, settings.autoplay);
 }
 
 function send(value: string): void {
@@ -1894,14 +1996,27 @@ async function close(action: "use" | "cancel"): Promise<void> {
 
 let toastTimer = 0;
 
-/** Shows the toast with `text` for about 1.8 s, above everything, Settings included. */
-function showToast(text: string, ok: boolean): void {
+/** What the toast's Undo does, while it shows one. */
+let undoAction: (() => void) | null = null;
+
+/** Shows the toast with `text` above everything, Settings included, for about 1.8 s, or 6 s with an Undo button. */
+function showToast(text: string, ok: boolean, undo: (() => void) | null = null): void {
+  undoAction = undo;
+  show(ui.toastUndo, undo !== null);
+  ui.toastUndo.inert = undo === null;
   ui.toastText.textContent = text;
   show(ui.toastOk, ok);
   ui.toast.classList.toggle("error", !ok);
   ui.toast.classList.add("shown");
   clearTimeout(toastTimer);
-  toastTimer = window.setTimeout(() => ui.toast.classList.remove("shown"), 1800);
+  toastTimer = window.setTimeout(hideToast, undo ? 6000 : 1800);
+}
+
+function hideToast(): void {
+  clearTimeout(toastTimer);
+  ui.toast.classList.remove("shown");
+  ui.toastUndo.inert = true; // not reachable with Tab while the toast fades
+  undoAction = null;
 }
 
 /**
@@ -2073,6 +2188,11 @@ function wire(): void {
   });
   ui.cancel.addEventListener("click", () => void close("cancel"));
   ui.use.addEventListener("click", () => void close("use"));
+  ui.toastUndo.addEventListener("click", () => {
+    const undo = undoAction;
+    hideToast();
+    undo?.();
+  });
   wirePlayer();
   wireCovers();
 

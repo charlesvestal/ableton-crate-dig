@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { downloadYouTube, execRun, findFfmpeg, findYtDlp, platformTools, toolEnv, toolPath, ytDlpFinder, type Run } from "../src/ytdlp.js";
+import { downloadYouTube, execRun, findFfmpeg, findYtDlp, platformTools, toolEnv, toolPath, ytDlpFinder, ytDlpPercent, type Run } from "../src/ytdlp.js";
 
 describe("findYtDlp", () => {
   // Installed extensions may not read outside their own folders, not even to check that
@@ -358,5 +358,24 @@ describe("downloadYouTube file names", () => {
     const run: Run = async (_cmd, args) => ((seen = args), { ok: true, stdout: "/tmp/x/100% Funk.m4a\n", stderr: "", error: "" });
     await downloadYouTube("/bin/yt-dlp", "abc", "/tmp/x", "100% Funk", run);
     expect(seen[seen.indexOf("-o") + 1]).toBe("/tmp/x/100%% Funk.%(ext)s");
+  });
+});
+
+describe("yt-dlp progress", () => {
+  it("reads the last percentage in a piece of output", () => {
+    expect(ytDlpPercent("crate-dig-progress   1.6%\ncrate-dig-progress  42.3%\n")).toBe(42.3);
+    expect(ytDlpPercent("/tmp/50% off.m4a")).toBeNull();
+  });
+  it("asks for progress only when someone listens, and still returns the file path", async () => {
+    const percents: number[] = [];
+    let args: string[] = [];
+    const run: Run = async (_cmd, a, _ms, _signal, onOutput) => {
+      args = a;
+      onOutput?.("crate-dig-progress  50.0%\n");
+      return { ok: true, stdout: "crate-dig-progress 100.0%\n/tmp/a.m4a\n", stderr: "", error: "" };
+    };
+    await expect(downloadYouTube("/yt", "abc123", "/tmp", "a", run, undefined, "darwin", undefined, (p) => percents.push(p))).resolves.toBe("/tmp/a.m4a");
+    expect(percents).toEqual([50]);
+    expect(args).toContain("--progress");
   });
 });

@@ -47,6 +47,9 @@ export function formatDuration(seconds: number): string {
   return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, "0")}`;
 }
 
+/** Tags that say a sound is a loop: "loop", "loops", "looped", "drum-loop", "seamless-loop". */
+const LOOP_TAG = /^(.+-)?loop(s|ed|able|ing)?$/i;
+
 /** A record from one search result, or null if it has no id or no preview. */
 export function parseFreesoundSound(json: unknown): DigRecord | null {
   const s = obj(json);
@@ -76,7 +79,7 @@ export function parseFreesoundSound(json: unknown): DigRecord | null {
   if (type) record.fileType = type;
   if (typeof s.filesize === "number" && Number.isFinite(s.filesize)) record.fileSize = s.filesize;
   const tags = Array.isArray(s.tags) ? s.tags : [];
-  if (tags.some((t) => typeof t === "string" && t.toLowerCase() === "loop")) record.loop = true;
+  if (tags.some((t) => typeof t === "string" && LOOP_TAG.test(t))) record.loop = true;
   return record;
 }
 

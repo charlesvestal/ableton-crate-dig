@@ -114,7 +114,7 @@ describe("parseArchiveItem", () => {
     expect(r?.year).toBe("1925");
     expect(r?.label).toBe("Columbia");
     expect(r?.audioUrl).toBe("https://archive.org/download/x/side%20a.MP3");
-    expect(r?.cover).toBe("https://archive.org/services/img/x");
+    expect(r).not.toHaveProperty("cover");
   });
 
   it("prefers the VBR MP3", () => {

@@ -74,6 +74,7 @@ export function normalizeSettings(value: unknown): Settings {
     freesoundOriginals: typeof value.freesoundOriginals === "boolean" ? value.freesoundOriginals : d.freesoundOriginals,
     ytDlpPath: str(value.ytDlpPath, d.ytDlpPath).trim(),
     autoplay: typeof value.autoplay === "boolean" ? value.autoplay : d.autoplay,
+    volume: typeof value.volume === "number" && value.volume >= 0 && value.volume <= 1 ? value.volume : d.volume,
     wav: typeof value.wav === "boolean" ? value.wav : d.wav,
     usedThisProject: typeof value.usedThisProject === "boolean" ? value.usedThisProject : d.usedThisProject,
   };

@@ -60,6 +60,11 @@ describe("normalizeSettings", () => {
   it("ignores extra fields", () => {
     expect(normalizeSettings({ extra: 1 })).toEqual(defaultSettings());
   });
+  it("keeps a volume from 0 to 1, and otherwise full volume", () => {
+    expect(normalizeSettings({ volume: 0 }).volume).toBe(0);
+    expect(normalizeSettings({ volume: 0.4 }).volume).toBe(0.4);
+    for (const volume of [-1, 2, "0.5", null, undefined]) expect(normalizeSettings({ volume }).volume).toBe(1);
+  });
   it("auto-plays by default and keeps a boolean autoplay", () => {
     expect(defaultSettings().autoplay).toBe(true);
     expect(normalizeSettings({}).autoplay).toBe(true);

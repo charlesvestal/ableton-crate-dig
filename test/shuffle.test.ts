@@ -829,7 +829,7 @@ describe("digCombined", () => {
   it("says the internet can't be reached when no provider could be reached", async () => {
     const all = ["georgeblood", "netlabels", "europeana", "discogs", "wikimedia"];
     await expect(digCombined(settings(), RECORDS, world([], [], all), seq())).rejects.toThrow(
-      "Can't reach the internet. Check your connection and press Dig! again.",
+      "Can't reach the internet. Check your connection and press “Dig!” again.",
     );
   });
 

@@ -18,7 +18,7 @@ import {
 } from "@ableton-extensions/sdk";
 import pageHtml from "page-html";
 import { showMessage } from "./dialog.js";
-import { downloadRecordInfo, realDownloadDeps, removeDownload, type Downloaded } from "./download.js";
+import { downloadRecordInfo, progressReporter, realDownloadDeps, removeDownload, type Downloaded } from "./download.js";
 import { platformOf } from "./model.js";
 import { parseDialogResult } from "./protocol.js";
 import { placeRecord, type PlaceTarget } from "./place.js";
@@ -63,7 +63,6 @@ function toHandle(arg: unknown): Handle {
   return typeof arg === "bigint" ? { id: arg } : (arg as Handle);
 }
 
-/** Developer Mode may not set the storage or temp folder; installed extensions always get them. */
 /**
  * Where an Arrangement selection places a record: its start, on the first selected track
  * (or the track of a selected take lane), if any.
@@ -80,6 +79,7 @@ function arrangementTarget(context: Context, arg: unknown): PlaceTarget {
   return { kind: "arrangement", track, start: selection.time_selection_start };
 }
 
+/** Developer Mode may not set the storage or temp folder; installed extensions always get them. */
 function statePath(context: Context): string {
   return join(context.environment.storageDirectory ?? tmpdir(), "state.json");
 }
@@ -148,7 +148,8 @@ async function dig(context: Context, target: PlaceTarget): Promise<void> {
   const log = (m: string) => console.log(m);
   let downloaded: Downloaded | null = null;
   try {
-    await context.ui.withinProgressDialog(`Getting "${record.title}"…`, {}, async (_update, signal) => {
+    await context.ui.withinProgressDialog(`Getting "${record.title}"…`, {}, async (update, signal) => {
+      const progress = progressReporter(update, record.title);
       // ffmpeg makes WAV files only with Save as WAV on, but always converts formats Live can't open (Opus, WebM).
       const ff = await ffmpeg();
       throwIfCancelled(signal);
@@ -171,6 +172,7 @@ async function dig(context: Context, target: PlaceTarget): Promise<void> {
         log,
         freesoundToken: login.token,
         signal,
+        onProgress: progress,
       };
       debug(
         record.source === "discogs"
@@ -183,6 +185,7 @@ async function dig(context: Context, target: PlaceTarget): Promise<void> {
       const { path: file, seconds, tagged } = downloaded;
       debug(`downloaded ${file}, ${seconds === null ? "length unknown" : `${seconds} s`}, ${tagged ? "tagged" : "not tagged"}`);
       throwIfCancelled(signal);
+      progress({ stage: "place" });
       const placed = await placeRecord(context, target, file, record, seconds);
       console.log(`[crate-dig] ${placed.log}`);
       // Once per unsaved Set (its temp project) per session.

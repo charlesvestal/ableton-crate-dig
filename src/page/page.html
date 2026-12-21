@@ -10,7 +10,7 @@
     --bg: #17140f; --panel: #1f1b15; --field: #221e18; --deep: #0d0b08;
     --line: #2c2720; --line2: #332d25;
     --text: #f3e9d6; --text2: #d9c9ab; --title: #f6eedf;
-    --muted: #a89a84; --muted2: #8f826e; --dim: #6f6455;
+    --muted: #a89a84; --muted2: #8f826e; --dim: #978a73;
     --accent: #e8a23a; --ink: #1a140c; --ok: #7fb5a8; --bad: #e07b5f;
     --serif: "DM Serif Display", Georgia, serif;
   }
@@ -62,7 +62,7 @@
   .field { display: flex; flex-direction: column; gap: 4px; flex: 1; min-width: 0; }
   .field.wide { flex: 1.3; }
   .field.narrow { flex: 0.8; }
-  .field-label { font-size: 10px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+  .field-label { font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
   .field select, .field input, .settings-field input, .source-extra input {
     height: 34px; width: 100%; min-width: 0; background: var(--field); color: var(--text);
     border: 1px solid var(--line2); border-radius: 7px; padding: 0 4px 0 7px; text-overflow: ellipsis;
@@ -76,7 +76,8 @@
     display: flex; align-items: center; gap: 8px;
   }
   #shuffle:hover:not(:disabled) { background: #f0b04e; }
-  #shuffle[aria-busy="true"] { cursor: progress; }
+  #shuffle .icon-stop, #shuffle.stop .icon-dig { display: none; }
+  #shuffle.stop .icon-stop { display: block; }
 
   /* Record panel */
   .panel {
@@ -143,10 +144,11 @@
     flex: none; padding: 2px 7px; border-radius: 6px; background: #2a241c; color: var(--text2);
     font-size: 10.5px; font-weight: 600; white-space: nowrap;
   }
-  /* When the row is short of room, the link shrinks (to its icon). Beside a video, a saved record's via shrinks too. */
+  /* When the row is short of room, the link shrinks (to its icon). Beside a video, a saved record's link is only its icon. */
   #url { flex: 0 1 auto; min-width: 30px; max-width: 100%; }
   #via { overflow: hidden; text-overflow: ellipsis; }
-  .record-top.video #via { flex: 0 1 auto; min-width: 0; }
+  .record-top.video #via { flex: none; }
+  .record-top.video .link-row:has(#note:not(.hidden)) .chip-address { display: none; }
   /* Save: a bookmark, outlined, filled in the accent colour when saved. On the card it sits in the top-right corner. */
   #record { position: relative; }
   #record .info { padding-right: 34px; }
@@ -161,7 +163,7 @@
   #save .bm { width: 18px; height: 18px; }
   /* A saved record's note, edited in place. */
   #note {
-    flex: 1 1 110px; min-width: 90px; height: 22px; padding: 0 7px; border-radius: 6px; border: 1px solid var(--line2);
+    flex: 1 1 110px; min-width: 90px; height: 24px; padding: 0 7px; border-radius: 6px; border: 1px solid var(--line2);
     background: var(--field); color: var(--text); font-size: 11px; user-select: text; -webkit-user-select: text; text-overflow: ellipsis;
   }
   #detail-line.gone { color: var(--bad); font-weight: 600; }
@@ -196,6 +198,9 @@
   .yt-note { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; font-size: 11px; color: var(--muted); }
   .yt-note span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
+  .volume { display: flex; align-items: center; gap: 6px; flex: none; color: var(--muted); }
+  .volume-slider { width: 64px; height: 20px; margin: 0; accent-color: var(--accent); cursor: pointer; }
+
   /* Empty and setup */
   .message { flex: 1; display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 10px; text-align: center; color: var(--muted); }
   .message h2 { margin: 0; font-family: var(--serif); font-weight: 400; font-size: 24px; color: var(--title); }
@@ -217,16 +222,16 @@
   /* Copy chips: a link's address, which copies it (a dialog in Live can't open a browser). */
   .copy-chip {
     display: inline-flex; align-items: center; gap: 5px; vertical-align: middle; max-width: 100%; min-width: 0;
-    padding: 2px 8px; border: 1px solid var(--line2); border-radius: 6px; background: transparent;
+    min-height: 24px; padding: 2px 8px; border: 1px solid var(--line2); border-radius: 6px; background: transparent;
     color: var(--muted); font: 11px/1.4 ui-monospace, Menlo, monospace; text-decoration: none; cursor: pointer;
   }
   .copy-chip:hover:not(:disabled) { background: #2a241c; border-color: #4a4135; color: var(--text); }
   .copy-chip:disabled { cursor: default; opacity: 0.6; }
   .chip-address { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; user-select: text; -webkit-user-select: text; }
 
-  /* The toast after a copy, and the digging toast: bottom centre, above Settings. */
+  /* The toast after a copy, and the digging toast: between the player and History, above Settings. */
   #toast, .toast {
-    position: fixed; left: 50%; bottom: 64px; z-index: 100; transform: translate(-50%, 6px);
+    position: fixed; left: 50%; bottom: 156px; z-index: 100; transform: translate(-50%, 6px);
     display: flex; align-items: center; gap: 6px; padding: 7px 12px; border-radius: 8px;
     background: var(--deep); border: 1px solid var(--line2); color: var(--text); font-size: 12px; white-space: nowrap;
     box-shadow: 0 6px 20px rgba(0, 0, 0, 0.55); pointer-events: none;
@@ -238,9 +243,11 @@
   #toast { z-index: 101; }
   /*
    * The digging toast can carry a no-match or error message: it may wrap, up to the
-   * window's width. It sits over the record card, clear of the filters and the History strip.
+   * window's width. While digging it sits between the player and History; a message sits over
+   * the record card, dimmed by then.
    */
-  #dig-toast { white-space: normal; max-width: calc(100vw - 64px); text-align: center; line-height: 1.35; bottom: auto; top: 200px; }
+  #dig-toast { white-space: normal; max-width: calc(100vw - 64px); text-align: center; line-height: 1.35; }
+  #dig-toast.error { bottom: auto; top: 200px; }
   .spinner {
     flex: none; width: 12px; height: 12px; border-radius: 50%; border: 2px solid var(--line2); border-top-color: var(--accent);
     animation: spin 0.8s linear infinite;
@@ -267,7 +274,7 @@
    * scroll bar is hidden: an overlay scroll bar (macOS) draws over the items. #strip-bar,
    * under the strip, stands in for it.
    */
-  .strip { display: flex; gap: 6px; overflow-x: auto; overflow-y: hidden; min-height: 30px; scrollbar-width: none; }
+  .strip { display: flex; gap: 6px; overflow-x: auto; overflow-y: hidden; min-height: 36px; padding: 3px; margin: -3px; scrollbar-width: none; }
   .strip::-webkit-scrollbar { display: none; }
   .strip-bar { position: relative; height: 4px; margin-top: -3px; border-radius: 2px; flex: none; }
   .strip-bar.scrolls { background: #241f19; }
@@ -301,7 +308,7 @@
 
   /* My Crate: Saved · Used, as lists of compact cards. It covers the dig view as Settings does. */
   #mycrate {
-    position: fixed; top: 64px; left: 16px; right: 16px; bottom: 16px; z-index: 5;
+    position: fixed; top: 64px; left: 16px; right: 16px; bottom: 10px; z-index: 5;
     background: var(--panel); border: 1px solid var(--line2); border-radius: 14px; padding: 14px 6px 8px 14px;
     display: flex; flex-direction: column; gap: 10px; box-shadow: 0 12px 40px rgba(0, 0, 0, 0.55);
   }
@@ -384,6 +391,7 @@
   .row-actions .copy-chip .chip-address { display: none; }
 
   /* Footer */
+  .footer.covered { visibility: hidden; }
   .footer { display: flex; align-items: center; gap: 10px; padding: 10px 16px 12px; flex: none; }
   .footer-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
   /* Up to two lines: the first dig's status can carry a note about providers that aren't set up. */
@@ -402,7 +410,7 @@
 
   /* Settings */
   #settings {
-    position: fixed; top: 58px; left: 16px; right: 16px; bottom: 16px; z-index: 5; overflow: auto;
+    position: fixed; top: 64px; left: 16px; right: 16px; bottom: 10px; z-index: 5; overflow: auto;
     background: var(--panel); border: 1px solid var(--line2); border-radius: 14px; padding: 18px;
     display: flex; flex-direction: column; gap: 14px; box-shadow: 0 12px 40px rgba(0, 0, 0, 0.55);
   }
@@ -469,7 +477,8 @@
       <label class="field"><span class="field-label">Licence</span><select id="sounds-license"></select></label>
     </div>
     <button id="shuffle" title="Dig up a random record (Space)">
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 3h5v5"></path><path d="M4 20 21 3"></path><path d="M21 16v5h-5"></path><path d="m15 15 6 6"></path><path d="M4 4l5 5"></path></svg>
+      <svg class="icon-dig" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 3h5v5"></path><path d="M4 20 21 3"></path><path d="M21 16v5h-5"></path><path d="m15 15 6 6"></path><path d="M4 4l5 5"></path></svg>
+      <svg class="icon-stop" width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="5" y="5" width="14" height="14" rx="2"></rect></svg>
       <span id="shuffle-label">Dig!</span>
     </button>
   </div>
@@ -477,8 +486,8 @@
   <main class="panel">
     <div id="stage">
       <div id="empty" class="message">
-        <h2 id="empty-title">Nothing in the crate yet</h2>
-        <p id="empty-hint">Pick your filters and press Dig!</p>
+        <h2 id="empty-title">Nothing dug up yet</h2>
+        <p id="empty-hint">Pick your filters and press “Dig!”</p>
       </div>
 
       <div id="setup" class="message hidden">
@@ -528,11 +537,12 @@
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7"></path><path d="M3 4v5h5"></path></svg>
         </button>
         <span id="elapsed" class="time">0:00</span>
-        <div id="track" role="slider" aria-label="Position" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" tabindex="-1">
+        <div id="track" role="slider" aria-label="Position" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" tabindex="0" title="Left and Right skip 5 seconds">
           <div id="progress"></div>
           <div id="handle"></div>
         </div>
         <span id="duration" class="time">0:00</span>
+        <label class="volume" title="Preview volume"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5 6 9H3v6h3l5 4z"></path><path d="M15.5 8.5a5 5 0 0 1 0 7"></path></svg><input class="volume-slider" type="range" min="0" max="100" step="5" value="100" aria-label="Preview volume" /></label>
       </div>
 
       <div id="yt-bar" class="bar hidden">
@@ -544,10 +554,11 @@
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7"></path><path d="M3 4v5h5"></path></svg>
         </button>
         <span id="yt-time" class="yt-time hidden"><span id="yt-elapsed">0:00</span> / <span id="yt-duration">0:00</span></span>
-        <div id="yt-note" class="yt-note" title="Use This downloads the audio with yt-dlp and brings in the whole track.">
+        <div id="yt-note" class="yt-note" title="“Use This” downloads this track using yt-dlp.">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#7fb5a8" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"></path></svg>
-          <span>Use This downloads the whole track with yt-dlp.</span>
+          <span>“Use This” downloads this track using yt-dlp.</span>
         </div>
+        <label class="volume" title="Preview volume"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5 6 9H3v6h3l5 4z"></path><path d="M15.5 8.5a5 5 0 0 1 0 7"></path></svg><input class="volume-slider" type="range" min="0" max="100" step="5" value="100" aria-label="Preview volume" /></label>
       </div>
     </div>
 
@@ -571,7 +582,7 @@
       <span id="status"></span>
       <span class="rights">Make sure you have the rights to a recording before releasing music that uses it.</span>
     </div>
-    <button id="cancel">Cancel</button>
+    <button id="cancel" title="Close Crate Dig (Esc)">Close</button>
     <button id="use" disabled>Use This</button>
   </footer>
 
@@ -633,7 +644,7 @@
             <div id="fs-login-steps" class="fs-block hidden">
               <ol class="steps">
                 <li><span>Copy this login link and open it in your browser: <span id="fs-login-link"></span></span></li>
-                <li><span>Log in, choose Authorize, then paste the code Freesound shows:</span></li>
+                <li><span>Log in, choose “Authorize”, then paste the code Freesound shows:</span></li>
               </ol>
               <span class="settings-row">
                 <input id="fs-code" type="text" autocomplete="off" spellcheck="false" placeholder="Code from Freesound" aria-label="Code from Freesound" />
@@ -699,6 +710,7 @@
   <div id="toast" role="status" aria-live="polite">
     <svg id="toast-ok" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#7fb5a8" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"></path></svg>
     <span id="toast-text"></span>
+    <button id="toast-undo" type="button" class="ghost hidden">Undo</button>
   </div>
 <!--SCRIPT-->
 </body>

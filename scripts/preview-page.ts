@@ -133,6 +133,11 @@ const wrapper = createServer((req: IncomingMessage, res: ServerResponse) => {
     return;
   }
   // A cover that fails, as archive.org's __ia_thumb.jpg sometimes does.
+  // Audio the server can't send just now (503), and audio that is gone (404).
+  if (route === "/__down.mp3" || route === "/__gone.mp3") {
+    res.writeHead(route === "/__down.mp3" ? 503 : 404).end();
+    return;
+  }
   if (route === "/__cover500.jpg") {
     res.writeHead(500, { "Content-Type": "text/plain", "Cache-Control": "no-store" }).end("Internal Server Error");
     return;
@@ -547,7 +552,7 @@ function clickToCopy(cdp: Cdp, selector: string, index = 0): Promise<CopyResult>
     const z = (el) => Number(getComputedStyle(el).zIndex) || 0;
     return {
       copied: window.__copied.length > count ? window.__copied.at(-1) : "",
-      toast: toast.textContent.trim(),
+      toast: document.getElementById("toast-text").textContent,
       toastShown:
         getComputedStyle(toast).opacity === "1" &&
         box.top >= 0 && box.bottom <= innerHeight && box.left >= 0 && box.right <= innerWidth &&
@@ -901,15 +906,26 @@ async function checkCrate(cdp: Cdp, record: Check): Promise<void> {
   record("a row's copy button copies the record's link", rowLink.copied === "https://archive.org/details/crate-dig-test-1" && rowLink.toast === "Link copied", `copied "${rowLink.copied}"`);
   await sleep(2000);
 
-  // × removes a record from Saved.
-  const removeLabel = await cdp.eval<string>(`document.querySelectorAll("#crate-rows .row-remove")[1].getAttribute("aria-label")`);
-  await cdp.eval(`document.querySelectorAll("#crate-rows .row-remove")[1].click()`);
+  // The bookmark removes a record from Saved; Undo puts it back with its note.
+  const removeLabel = await cdp.eval<string>(`document.querySelectorAll("#crate-rows .row-save")[1].getAttribute("aria-label")`);
+  const remove = () => cdp.eval(`document.querySelectorAll("#crate-rows .row-save")[1].click()`);
+  await remove();
+  const gone1 = await crateRowsNow(cdp);
+  await cdp.eval(`document.getElementById("toast-undo").click()`);
+  const undone = await crateRowsNow(cdp);
+  record(
+    "the bookmark removes a record from Saved, and Undo puts it back in place with its note",
+    gone1.length === 1 && undone.length === 2 && undone[1].title === "Artist 1 – Title 1" && undone[1].note === "breaks",
+    `${gone1.length} left; after Undo ${undone.map((r) => `${r.title} (${r.note})`).join(", ")}`,
+  );
+  await remove();
   const afterRemove = await crateRowsNow(cdp);
   const tabsAfterRemove = (await crateView(cdp)).tabs;
   record(
-    "× removes a record from Saved, and the tab's count follows",
-    afterRemove.length === 1 && afterRemove[0].title === "Artist 2 – Title 2" && tabsAfterRemove[0] === "Saved 1" && removeLabel === "Remove Artist 1 – Title 1 from Saved",
-    `${afterRemove.length} left; × labelled "${removeLabel}"; tabs ${tabsAfterRemove.join(" · ")}`,
+    "the tab's count follows a removal, and Saved rows have one remove button, not two",
+    afterRemove.length === 1 && afterRemove[0].title === "Artist 2 – Title 2" && tabsAfterRemove[0] === "Saved 1" && removeLabel === "Remove Artist 1 – Title 1 from Saved" &&
+      (await cdp.eval<number>(`document.querySelectorAll("#crate-rows .row-remove").length`)) === 0,
+    `${afterRemove.length} left; labelled "${removeLabel}"; tabs ${tabsAfterRemove.join(" · ")}`,
   );
 
   // The History strip's Clear asks first, empties History and keeps Saved; the dialog sends Saved with its note.
@@ -1033,7 +1049,7 @@ async function checkCrate(cdp: Cdp, record: Check): Promise<void> {
   record(
     "each tab says what goes in it when it is empty, and its Copy list and Clear are off",
     emptySaved.open && emptySaved.empty === "Nothing saved yet. Press the bookmark or S on a record to save it." && emptyTools.copy && !emptyTools.clearShown &&
-      emptyUsed.tab === "used" && emptyUsed.empty === "Nothing used yet. Records you bring into the Set with Use This show here." && emptyClear &&
+      emptyUsed.tab === "used" && emptyUsed.empty === "Nothing used yet. Records you bring into the Set with “Use This” show here." && emptyClear &&
       isDeepStrictEqual(emptySaved.tabs, ["Saved", "Used"]) && emptyFit.length === 0,
     `Saved "${emptySaved.empty}"; Used "${emptyUsed.empty}"; tabs ${emptySaved.tabs.join(" · ")}${emptyFit.length ? `; ${emptyFit.join("; ")}` : ""}`,
   );
@@ -1110,9 +1126,9 @@ async function checkCrate(cdp: Cdp, record: Check): Promise<void> {
   const items = await crateRowsNow(cdp);
   const usedFit = await crateProblems(cdp);
   record(
-    "Used lists every used record newest first, duplicates included, with year, provider, licence, project, where it went and when",
+    "Used lists every used record newest first, duplicates included, with where it went, when and the project",
     items.length === 30 && items[0].title === "Artist 200 – A Fairly Long Used Title 0" && items[1].title === items[0].title && items[0].meta === usedRowMeta(usedList[0], now) &&
-      items[1].meta.includes("via Archive 78s · Unsaved Set · New track 4, scene 3") && items[5].meta.includes("CC BY 3.0"),
+      items[1].meta.startsWith("New track 4, scene 3 · ") && items[1].meta.endsWith(" · Unsaved Set"),
     `${items.length} rows; first "${items[0]?.title}" / "${items[0]?.meta}"; second "${items[1]?.meta}"`,
   );
   await sleep(800);
@@ -1278,7 +1294,7 @@ async function checkCrate(cdp: Cdp, record: Check): Promise<void> {
   record(
     "Used's Clear asks first with the count (Clear 29?), forgets the ask when the tab changes, then clears only Used, which the dialog sends when it closes",
     armed.text === "Clear 29?" && armed.rows === 29 && disarmed === "Clear" && cleared.rows === 0 && cleared.disabled && cleared.badge === "31" &&
-      clearedView.empty === "Nothing used yet. Records you bring into the Set with Use This show here." && isDeepStrictEqual(usedResult?.used, []) && usedResult?.saved?.length === 31,
+      clearedView.empty === "Nothing used yet. Records you bring into the Set with “Use This” show here." && isDeepStrictEqual(usedResult?.used, []) && usedResult?.saved?.length === 31,
     `first click "${armed.text}" (${armed.label}), ${armed.rows} left; after a tab change "${disarmed}"; after two clicks ${cleared.rows} left, Saved ${cleared.badge}; sent used ${JSON.stringify(usedResult?.used)}`,
   );
   record(
@@ -1560,7 +1576,7 @@ async function checkDigToast(cdp: Cdp, record: Check): Promise<void> {
   await cdp.eval(`window.__mock = null`);
   record(
     "when no provider can be reached, the message says to check the connection, naming no server",
-    offline.text === "Can't reach the internet. Check your connection and press Dig! again." && offlineStatus.startsWith(offline.text),
+    offline.text === "Can't reach the internet. Check your connection and press “Dig!” again." && offlineStatus.startsWith(offline.text),
     `toast "${offline.text}"; status "${offlineStatus}"`,
   );
 
@@ -1797,6 +1813,53 @@ async function checkBuffering(cdp: Cdp, record: Check): Promise<void> {
   await cdp.eval(`document.getElementById("audio").pause()`);
 }
 
+/** Changing the mode during a dig, failed audio, the volume, and what Settings covers. */
+async function checkControls(cdp: Cdp, record: Check): Promise<void> {
+  // Changing the mode while a dig runs starts it over in the new mode.
+  const sources = { ...defaultSettings().sources, freesound: false, europeana: false, europeanasounds: false };
+  await reloadWith(cdp, { ...crateState([fakeRecord(965)], []), settings: { ...defaultSettings(), autoplay: false, sources } }, "the mode change check");
+  await settle(cdp);
+  await cdp.eval(`window.__slow = /./; window.__slowMs = 3000; (() => { const t = document.getElementById("records-terms"); t.value = "waltz"; t.dispatchEvent(new Event("input")); })(); document.getElementById("shuffle").click()`);
+  await sleep(300);
+  const busy = await cdp.eval<string | null>(`document.getElementById("shuffle").getAttribute("aria-busy")`);
+  await cdp.eval(`window.__slow = null; document.getElementById("mode-sounds").click()`);
+  await sleep(100);
+  await cdp.waitFor(DIG_DONE, 90000, "the dig after the mode change");
+  const via = await cdp.eval<string>(`document.getElementById("via").textContent`);
+  record("changing to Sounds during a Records dig digs a sound instead", busy === "true" && via === "via Archive sound effects", `busy ${busy}; card "${via}"`);
+
+  // A server error doesn't make a saved record gone; a missing file does.
+  for (const [file, gone] of [["__down.mp3", false], ["__gone.mp3", true]] as const) {
+    const saved = fakeRecord(970, { audioUrl: `${url}${file}` });
+    await reloadWith(cdp, { ...crateState([saved], [{ record: saved, savedAt: 1 }]), settings: { ...defaultSettings(), autoplay: false } }, `the ${file} check`);
+    await cdp.eval(`document.getElementById("play").click()`);
+    await sleep(900);
+    const state = await cdp.eval<{ use: boolean; status: string }>(`({ use: document.getElementById("use").disabled, status: document.getElementById("status").textContent })`);
+    record(
+      gone ? "a saved record whose file is missing is marked gone" : "a server error doesn't mark a saved record gone: it says to try again",
+      state.use === gone && state.status.startsWith(gone ? "Not available any more." : "Couldn't load this record's audio. Press play to try again."),
+      `Use This off ${state.use}; status "${state.status}"`,
+    );
+  }
+
+  // The volume applies to the player and is saved.
+  await cdp.eval(`(() => { const v = document.querySelector("#player .volume-slider"); v.value = "40"; v.dispatchEvent(new Event("input")); })()`);
+  const volumes = await cdp.eval<number[]>(`[document.getElementById("audio").volume, document.getElementById("row-audio").volume, Number(document.querySelector("#yt-bar .volume-slider").value)]`);
+
+  // Settings and My Crate cover the footer's buttons.
+  const covers: string[] = [];
+  for (const [button, panel] of [["settings-button", "settings"], ["crate-button", "mycrate"]]) {
+    await cdp.eval(`document.getElementById("${button}").click()`);
+    const box = await cdp.eval<{ panel: number; use: number }>(`({ panel: document.getElementById("${panel}").getBoundingClientRect().bottom, use: document.getElementById("use").getBoundingClientRect().bottom })`);
+    const seen = await cdp.eval<string>(`getComputedStyle(document.getElementById("use")).visibility`);
+    if (seen !== "hidden") covers.push(`${panel} ends at ${box.panel}, Use This at ${box.use} shows`);
+    await cdp.eval(`document.getElementById("${button}").click()`);
+  }
+  record("Settings and My Crate cover the footer's buttons", covers.length === 0, covers.join("; ") || "covered");
+  const closed = await cancelResult(cdp);
+  record("the volume applies to every player and is saved", volumes[0] === 0.4 && volumes[1] === 0.4 && volumes[2] === 40 && closed?.settings.volume === 0.4, `${volumes.join(", ")}; saved ${closed?.settings.volume}`);
+}
+
 /** A cover that fails to load: the card falls back to the drawn label, and a tile hides its image. */
 async function checkCoverFallback(cdp: Cdp, record: Check): Promise<void> {
   const cover = `${url}__cover500.jpg`;
@@ -1900,6 +1963,7 @@ async function check(chrome: string): Promise<boolean> {
       stateOverride = null;
       await checkBuffering(cdp, record);
       await checkCoverFallback(cdp, record);
+      await checkControls(cdp, record);
       stateOverride = null;
       await checkFocusKeys(cdp, record);
       stateOverride = null;
@@ -2466,8 +2530,8 @@ async function check(chrome: string): Promise<boolean> {
     }))()`);
     const discogsFit = await layoutProblems(cdp);
     record(
-      "a Discogs record shows play and restart under the video, says via Discogs · audio from YouTube, and fits",
-      bar.shown && !bar.overlap && bar.via === "via Discogs · audio from YouTube" && isDeepStrictEqual(bar.buttons, ["Play", "Restart"]) && discogsFit.length === 0,
+      "a Discogs record shows play and restart under the video, says via Discogs · YouTube, and fits",
+      bar.shown && !bar.overlap && bar.via === "via Discogs · YouTube" && isDeepStrictEqual(bar.buttons, ["Play", "Restart"]) && discogsFit.length === 0,
       `${bar.via}; buttons ${bar.buttons.join(", ")}${discogsFit.length ? `; ${discogsFit.join("; ")}` : ""}`,
     );
 
@@ -2630,7 +2694,7 @@ async function checkFreesoundLogin(cdp: Cdp, record: Check): Promise<void> {
     u.origin === "https://freesound.org" && u.pathname === "/apiv2/oauth2/authorize/" && q.response_type === "code" && q.client_id === "xW6yVvbN9l4WM2bAqWG6" &&
       q.redirect_uri === "https://www.freesound.org/home/app_permissions/permission_granted/" && q.code_challenge_method === "S256" &&
       /^[A-Za-z0-9_-]{43}$/.test(q.code_challenge) && Boolean(q.state) && q.scope === "read" &&
-      link.steps.startsWith("Copy this login link and open it in your browser:") && link.steps.includes("Log in, choose Authorize, then paste the code Freesound shows") &&
+      link.steps.startsWith("Copy this login link and open it in your browser:") && link.steps.includes("Log in, choose “Authorize”, then paste the code Freesound shows") &&
       !link.button && link.focused === "fs-code",
     `${link.url.slice(0, 90)}…; steps "${link.steps.slice(0, 60)}…"; focus ${link.focused}`,
   );

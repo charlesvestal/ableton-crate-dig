@@ -5,6 +5,10 @@ import {
   freesoundLoginText,
   chipLabel,
   formatTime,
+  isFileMissing,
+  historyLabel,
+  coverUrl,
+  restoreAt,
   keyAction,
   loadedSettings,
   previousRecord,
@@ -307,7 +311,7 @@ describe("status and source labels", () => {
     expect(viaLabel({ ...rec("a"), source: "europeana", collection: "sounds" })).toBe("via Europeana sounds");
     expect(viaLabel({ ...rec("a"), collection: "oldtimeradio" })).toBe("via Old-time radio");
     expect(viaLabel(rec("a", "wikimedia"))).toBe("via Wikimedia Commons");
-    expect(viaLabel(rec("a", "discogs"))).toBe("via Discogs · audio from YouTube");
+    expect(viaLabel(rec("a", "discogs"))).toBe("via Discogs · YouTube");
   });
 
   it("names the modes", () => {
@@ -341,8 +345,8 @@ describe("labels", () => {
   });
 
   it("says a Wikimedia file that won't preview can still be used", () => {
-    expect(previewErrorMessage(rec("a", "wikimedia"))).toBe("Can't preview this file here; Use This still works.");
-    expect(previewErrorMessage(rec("a"))).toBe("Couldn't play this record's audio. Dig again.");
+    expect(previewErrorMessage(rec("a", "wikimedia"))).toBe("Can't preview this file here; “Use This” still works.");
+    expect(previewErrorMessage(rec("a"))).toBe("Couldn't load this record's audio. Press play to try again.");
   });
 
   it("labels a chip with artist and title, or the id if both are empty", () => {
@@ -794,14 +798,14 @@ describe("My Crate view", () => {
   it("adds the project, where it went and when to a Used row", () => {
     const at = new Date(2026, 11, 21, 11, 58).getTime();
     const used = { record: { ...rec("a"), collection: "georgeblood" }, usedAt: at, project: "My Song Project", target: "Simpler on 2-Drums" };
-    expect(usedRowMeta(used, at)).toBe("1931 · via Archive 78s · My Song Project · Simpler on 2-Drums · 21 Dec 11:58");
-    expect(usedRowMeta({ ...used, project: "", target: "", usedAt: 0 }, at)).toBe("1931 · via Archive 78s");
+    expect(usedRowMeta(used, at)).toBe("Simpler on 2-Drums · 21 Dec 11:58 · My Song Project");
+    expect(usedRowMeta({ ...used, project: "", target: "", usedAt: 0 }, at)).toBe("");
   });
 
   it("has an empty state for each tab, and others when the filter or This project hides everything", () => {
     expect(crateEmptyText("saved", "empty")).toBe("Nothing saved yet. Press the bookmark or S on a record to save it.");
     expect(crateEmptyText("saved", "filter")).toBe("No saved records match the filter.");
-    expect(crateEmptyText("used", "empty")).toBe("Nothing used yet. Records you bring into the Set with Use This show here.");
+    expect(crateEmptyText("used", "empty")).toBe("Nothing used yet. Records you bring into the Set with “Use This” show here.");
     expect(crateEmptyText("used", "filter")).toBe("No used records match the filter.");
     expect(crateEmptyText("used", "project")).toBe("Nothing used in this project yet.");
     expect(crateEmptyText("used", "project-filter")).toBe("No used records from this project match the filter.");
@@ -928,5 +932,33 @@ describe("waitAtMost", () => {
     expect(Date.now() - started).toBeLessThan(500);
     await expect(waitAtMost(Promise.reject(new Error("x")), 50)).resolves.toBeUndefined();
     await expect(waitAtMost(null, 50)).resolves.toBeUndefined();
+  });
+});
+
+describe("isFileMissing", () => {
+  const answer = (status: number) => async () => ({ ok: status < 400, status, json: async () => ({}) });
+  it("is true only when the server says the file isn't there", async () => {
+    expect(await isFileMissing(answer(404), "https://a/x.mp3")).toBe(true);
+    expect(await isFileMissing(answer(410), "https://a/x.mp3")).toBe(true);
+    for (const status of [200, 403, 500, 503]) expect(await isFileMissing(answer(status), "https://a/x.mp3")).toBe(false);
+    expect(await isFileMissing(() => Promise.reject(new TypeError("Failed to fetch")), "https://a/x.mp3")).toBe(false);
+  });
+});
+
+describe("small helpers of the page", () => {
+  const record = { source: "archive", id: "x", artist: "Romanian Radio", title: "Hora", year: "", label: "", pageUrl: "" } as DigRecord;
+  it("puts the title first on a History chip", () => {
+    expect(historyLabel(record)).toBe("Hora – Romanian Radio");
+    expect(historyLabel({ ...record, artist: "" })).toBe("Hora");
+    expect(historyLabel({ ...record, artist: "", title: "" })).toBe("x");
+  });
+  it("doesn't use archive.org's stand-in picture as a cover", () => {
+    expect(coverUrl({ ...record, cover: "https://archive.org/services/img/x" })).toBe("");
+    expect(coverUrl({ ...record, cover: "https://archive.org/download/x/__ia_thumb.jpg" })).toBe("https://archive.org/download/x/__ia_thumb.jpg");
+  });
+  it("puts an item back where it was, once", () => {
+    expect(restoreAt(["a", "c"], "b", 1, (o) => o === "b")).toEqual(["a", "b", "c"]);
+    expect(restoreAt([], "b", 5, (o) => o === "b")).toEqual(["b"]);
+    expect(restoreAt(["b"], "b", 0, (o) => o === "b")).toEqual(["b"]);
   });
 });

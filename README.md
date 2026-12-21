@@ -45,15 +45,15 @@ That works straight away. For more sources, see [Optional setup](#optional-setup
 | A Simpler | Crate Dig into This Simpler… | Into that Simpler |
 | A Drum Rack | Crate Dig onto a New Pad… | Onto the next free pad, in a new Simpler |
 
-Short sounds (under 30 seconds) and loops come in warped and looping, so they play in time. Longer records come in as they are, ready to chop.
+Sounds tagged as loops come in warped and looping, so they play in time. Everything else, one-shots included, comes in as it is.
 
 ## Using the dialog
 
 - **Records / Sounds** at the top picks the crate. Set the filters and click **Dig!**.
 - While a dig runs, **Dig!** reads **Stop**. Click it, or press Space or Escape, to stop the dig.
-- **Play**, **restart** and the player bar let you listen. **Back** goes to the previous record, and the **History** strip lists what you've heard.
+- **Play**, **restart**, the player bar and the volume slider let you listen. **Back** goes to the previous record, and the **History** strip lists what you've heard.
 - **Use This** brings the record into Live. **Cancel** in the progress window stops the download.
-- The **bookmark** in the corner of a record saves it for later.
+- The **bookmark** in the corner of a record saves it for later. Click it again to remove it; **Undo** puts it back.
 - **My Crate** (next to the gear) has two lists:
   - **Saved:** records you bookmarked, each with an optional note such as "breaks at 1:15".
   - **Used:** every record you brought into Live, with where it went and when. Turn on **This project** to see only what you used in the open project; **Clear this project** then clears only those.

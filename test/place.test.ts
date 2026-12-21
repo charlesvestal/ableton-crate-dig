@@ -87,19 +87,10 @@ describe("noteName", () => {
 });
 
 describe("isLoopLike", () => {
-  it("is true for a recording under 30 seconds", () => {
-    expect(isLoopLike(record, 29.9)).toBe(true);
-    expect(isLoopLike(record, 2)).toBe(true);
-  });
-  it("is false at 30 seconds or more, or when the length is unknown", () => {
-    expect(isLoopLike(record, 30)).toBe(false);
-    expect(isLoopLike(record, 180)).toBe(false);
-    expect(isLoopLike(record, null)).toBe(false);
-  });
-  it("is true when the record says it is a loop, whatever its length", () => {
-    expect(isLoopLike({ ...record, loop: true }, 95)).toBe(true);
-    expect(isLoopLike({ ...record, loop: true }, null)).toBe(true);
-    expect(isLoopLike({ ...record, loop: false }, 95)).toBe(false);
+  it("is true only when the source says it is a loop: a short one-shot must play once", () => {
+    expect(isLoopLike({ ...record, loop: true })).toBe(true);
+    expect(isLoopLike({ ...record, loop: false })).toBe(false);
+    expect(isLoopLike(record)).toBe(false);
   });
 });
 

@@ -1,7 +1,7 @@
 /** Types shared by the extension (Node) and the dialog page (browser). */
 
 /** Crate Dig's version, as in manifest.json and package.json (a test checks). Wikimedia's Api-User-Agent names it. */
-export const VERSION = "0.2.2";
+export const VERSION = "0.2.3";
 
 /** Where a record came from. Records saved before NASA was dropped are left out when history loads. */
 export type SourceId = "archive" | "europeana" | "discogs" | "freesound" | "wikimedia";
@@ -203,6 +203,8 @@ export interface Settings {
   ytDlpPath: string;
   /** Whether a new record starts playing when it loads. */
   autoplay: boolean;
+  /** The preview's volume, from 0 to 1. */
+  volume: number;
   /** Save records as WAV (needs ffmpeg): Live loads them about twice as fast; larger files. */
   wav: boolean;
   /** My Crate's Used tab shows only the records used in the current project. */
@@ -306,6 +308,7 @@ export function defaultSettings(): Settings {
     freesoundOriginals: true,
     ytDlpPath: "",
     autoplay: true,
+    volume: 1,
     wav: true,
     usedThisProject: false,
   };
@@ -317,5 +320,5 @@ export function defaultSettings(): Settings {
  */
 export type Fetch = (
   url: string,
-  init?: { method?: string; headers?: Record<string, string>; body?: string },
+  init?: { method?: string; headers?: Record<string, string>; body?: string; signal?: AbortSignal },
 ) => Promise<{ ok: boolean; status: number; json(): Promise<unknown> }>;

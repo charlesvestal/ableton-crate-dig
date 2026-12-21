@@ -24,12 +24,12 @@ export type PlaceTarget =
   | { kind: "simpler"; simpler: Simpler<V> }
   | { kind: "pad"; rack: DrumRack<V> };
 
-/** Recordings shorter than this, in seconds, come in warped and looping. */
-export const LOOP_MAX_SECONDS = 30;
-
-/** True for a record that should come in warped and looping: under 30 seconds, or marked as a loop. */
-export function isLoopLike(record: DigRecord, seconds: number | null): boolean {
-  return record.loop === true || (seconds !== null && seconds < LOOP_MAX_SECONDS);
+/**
+ * True for a record that should come in warped and looping: one its source marks as a loop.
+ * Length alone doesn't tell: most short sounds are one-shots, which must play once.
+ */
+export function isLoopLike(record: DigRecord): boolean {
+  return record.loop === true;
 }
 
 /**
@@ -359,7 +359,7 @@ export function unsavedSampleWarning(placement: Placement, project: string): str
   if (project !== UNSAVED_SET || (placement.kind !== "simpler" && placement.kind !== "pad")) return null;
   return (
     "This Set isn't saved yet, so this sample is in Live's temporary project. " +
-    "If Live asks to delete temporary files when you save, choose No, then use File > Collect All and Save: " +
+    "If Live asks to delete temporary files when you save, choose “No”, then use File > Collect All and Save: " +
     "otherwise the Simpler can lose its sample. If it does, use File > Manage Files, then Manage Set > Locate, " +
     "and search the project folder. That keeps your slices; loading the sample again loses them."
   );
@@ -381,8 +381,8 @@ export interface PlaceResult {
 
 /**
  * Imports `filePath` into the project and places it at `target`. `seconds` is the
- * recording's length, if known: under 30 seconds (or a record marked as a loop) comes in
- * warped and looping. Every target imports first, so the project is known for each.
+ * recording's length, if known, for the Arrangement's overlap check. A record marked as a loop
+ * comes in warped and looping. Every target imports first, so the project is known for each.
  */
 export async function placeRecord(
   context: Context,
@@ -404,7 +404,7 @@ export async function placeRecord(
 }
 
 async function placeImported(context: Context, target: PlaceTarget, imported: string, record: DigRecord, seconds: number | null): Promise<Placed> {
-  const loop = isLoopLike(record, seconds);
+  const loop = isLoopLike(record);
   switch (target.kind) {
     case "slot":
       return placeInSlot(context, target.slot, imported, record, loop);

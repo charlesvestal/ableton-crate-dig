@@ -9,7 +9,7 @@ export function networkErrorMessage(name: string): string {
 }
 
 /** Every provider failed to connect: most likely the computer is offline. */
-export const OFFLINE_MESSAGE = "Can't reach the internet. Check your connection and press Dig! again.";
+export const OFFLINE_MESSAGE = "Can't reach the internet. Check your connection and press “Dig!” again.";
 
 /** A server error (5xx) or a server that doesn't answer in time. */
 export function serverDownMessage(name: string): string {

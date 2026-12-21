@@ -118,10 +118,10 @@ export function parseArchiveItem(
     title: itemTitle,
     year,
     label: first(meta.publisher),
-    cover: hasThumb ? download("__ia_thumb.jpg") : `${BASE}/services/img/${id}`,
     pageUrl: `${BASE}/details/${id}`,
     audioUrl: download(name(mp3)),
   };
+  if (hasThumb) record.cover = download("__ia_thumb.jpg");
   if (multiTrack) {
     const named = trackTitle(first(mp3.title), artist);
     const fileTitle = /\p{L}/u.test(named) ? named : "";

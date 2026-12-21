@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import {
   audioExtension,
   downloadRecord,
+  progressReporter,
   downloadRecordInfo,
   downloadSource,
   fileBaseName,
@@ -828,5 +829,41 @@ describe("download errors in plain words", () => {
   it("says a network failure is a connection problem", async () => {
     const { deps } = fakeDeps({ fetch: async () => Promise.reject(new TypeError("fetch failed")) });
     await expect(downloadRecord(archive, "/tmp/cd", deps)).rejects.toThrow("Can't reach archive.org. Check your connection and try again.");
+  });
+});
+
+describe("download progress", () => {
+  it("reports the percentage from Content-Length, then the conversion", async () => {
+    const seen: unknown[] = [];
+    const run: Run = async (_cmd, args) => ({ ok: args.length > 3, stdout: "", stderr: "Duration: 00:03:00.00", error: "" });
+    const { deps } = fakeDeps({
+      ffmpeg: "/ff",
+      run,
+      onProgress: (p) => seen.push(p),
+      fetch: async () => ({ ok: true, status: 200, headers: { get: (n) => (n === "content-length" ? "200" : null) }, arrayBuffer: async () => new ArrayBuffer(0) }),
+      save: async (_path, _res, _signal, onData) => {
+        onData(50);
+        onData(150);
+      },
+    });
+    await downloadRecord(archive, "/tmp/cd", deps);
+    expect(seen).toEqual([{ stage: "download", percent: 25 }, { stage: "download", percent: 100 }, { stage: "convert" }]);
+  });
+
+  it("updates the dialog with whole percentages, at most every 200 ms, and never throws", () => {
+    let now = 0;
+    const updates: [string, number | undefined][] = [];
+    const report = progressReporter(async (text, percent) => {
+      updates.push([text, percent]);
+      throw new Error("closed");
+    }, "Eeph", () => now);
+    report({ stage: "download", percent: 1.2 });
+    now = 100;
+    report({ stage: "download", percent: 9 });
+    now = 250;
+    report({ stage: "download", percent: 12.9 });
+    report({ stage: "convert" });
+    report({ stage: "place" });
+    expect(updates).toEqual([['Getting "Eeph"…', 1], ['Getting "Eeph"…', 12], ['Converting "Eeph"…', 100], ['Placing "Eeph"…', 100]]);
   });
 });
