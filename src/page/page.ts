@@ -173,6 +173,7 @@ const ui = {
   soundsLength: $<HTMLSelectElement>("sounds-length"),
   soundsLicense: $<HTMLSelectElement>("sounds-license"),
   shuffle: $<HTMLButtonElement>("shuffle"),
+  shuffleLabel: $<HTMLElement>("shuffle-label"),
   empty: $("empty"),
   emptyTitle: $("empty-title"),
   emptyHint: $("empty-hint"),
@@ -209,6 +210,7 @@ const ui = {
   restart: $<HTMLButtonElement>("restart"),
   iconPlay: $("icon-play") as unknown as SVGElement,
   iconPause: $("icon-pause") as unknown as SVGElement,
+  playSpinner: $<HTMLElement>("play-spinner"),
   elapsed: $("elapsed"),
   track: $("track"),
   progress: $("progress"),
@@ -678,8 +680,12 @@ function update(): void {
   show(ui.ytBar, hasRecord && current!.source === "discogs");
   if (blocked) pausePlayers();
 
-  ui.shuffle.disabled = !loaded || shuffling || blocked;
+  // While a dig runs, Dig! becomes Stop.
+  ui.shuffle.disabled = !loaded || blocked;
   ui.shuffle.setAttribute("aria-busy", String(shuffling));
+  ui.shuffle.classList.toggle("stop", shuffling);
+  ui.shuffleLabel.textContent = shuffling ? "Stop" : "Dig!";
+  ui.shuffle.title = shuffling ? "Stop digging (Space or Escape)" : "Dig up a random record (Space)";
   const unplayable = current?.source === "discogs" && current.youtubeId === unplayableYoutubeId;
   ui.use.disabled = !loaded || blocked || current === null || unplayable || isGone(current);
   ui.back.disabled = !returnToCrate && previousRecord(history, current) === null;
@@ -691,6 +697,16 @@ function update(): void {
   if (crateOpen()) renderCrate();
   renderYtDlpStatus();
   renderSourceSwitches();
+}
+
+/** The drawn record's label: the cover photo if there is one, else the label name and title. */
+function setDiscImage(url: string): void {
+  if (url) ui.discImg.src = url;
+  else ui.discImg.removeAttribute("src");
+  show(ui.discImg, Boolean(url));
+  ui.discLabel.classList.toggle("has-image", Boolean(url));
+  show(ui.discName, !url);
+  show(ui.discTitle, !url);
 }
 
 function renderCard(record: DigRecord): void {
@@ -707,12 +723,7 @@ function renderCard(record: DigRecord): void {
 
   // The drawn record: the cover as the label image if there is one, else the label name and title.
   const discCover = kind === "disc" ? cover : "";
-  if (discCover) ui.discImg.src = discCover;
-  else ui.discImg.removeAttribute("src");
-  show(ui.discImg, Boolean(discCover));
-  ui.discLabel.classList.toggle("has-image", Boolean(discCover));
-  show(ui.discName, !discCover);
-  show(ui.discTitle, !discCover);
+  setDiscImage(discCover);
   ui.discName.textContent = discName(record);
   ui.discName.classList.toggle("long", ui.discName.textContent.length > 5);
   ui.discTitle.textContent = record.title;
@@ -1401,16 +1412,21 @@ function renderYtDlpStatus(): void {
 function renderPlayer(): void {
   const a = ui.audio;
   const playing = !a.paused && !a.ended;
+  // Asked to play, but the audio hasn't arrived yet (archive.org can take a while to start).
+  const buffering = playing && a.getAttribute("src") !== null && a.error === null && a.readyState < HTMLMediaElement.HAVE_FUTURE_DATA;
   show(ui.iconPlay, !playing);
-  show(ui.iconPause, playing);
-  ui.play.setAttribute("aria-label", playing ? "Pause" : "Play");
+  show(ui.iconPause, playing && !buffering);
+  show(ui.playSpinner, buffering);
+  ui.play.setAttribute("aria-label", buffering ? "Loading audio. Pause" : playing ? "Pause" : "Play");
+  ui.play.title = buffering ? "Loading audio… (P to pause)" : "Play or pause (P)";
+  ui.track.classList.toggle("buffering", buffering);
   const duration = Number.isFinite(a.duration) ? a.duration : 0;
   const fraction = duration > 0 ? Math.min(1, a.currentTime / duration) : 0;
   const percent = `${(fraction * 100).toFixed(2)}%`;
   ui.progress.style.width = percent;
   ui.handle.style.left = percent;
   ui.track.setAttribute("aria-valuenow", String(Math.round(fraction * 100)));
-  ui.elapsed.textContent = formatTime(a.currentTime);
+  ui.elapsed.textContent = buffering && a.currentTime === 0 ? "Loading…" : formatTime(a.currentTime);
   ui.duration.textContent = formatTime(duration);
   ui.track.classList.toggle("loading", duration === 0);
 }
@@ -1454,8 +1470,20 @@ function seekTo(clientX: number): void {
   renderPlayer();
 }
 
+/** A cover that fails to load falls back to the drawn label or the plain tile, not a broken image. */
+function wireCovers(): void {
+  ui.discImg.addEventListener("error", () => {
+    if (ui.discImg.getAttribute("src")) setDiscImage("");
+  });
+  ui.tileImg.addEventListener("error", () => {
+    if (!ui.tileImg.getAttribute("src")) return;
+    ui.tileImg.removeAttribute("src");
+    show(ui.tileImg, false);
+  });
+}
+
 function wirePlayer(): void {
-  for (const type of ["play", "pause", "ended", "timeupdate", "durationchange", "loadedmetadata", "emptied"]) {
+  for (const type of ["play", "pause", "ended", "timeupdate", "durationchange", "loadedmetadata", "emptied", "loadstart", "waiting", "stalled", "canplay", "playing", "error"]) {
     ui.audio.addEventListener(type, renderPlayer);
   }
   ui.audio.addEventListener("error", () => {
@@ -1624,10 +1652,37 @@ function showRecord(record: DigRecord, autoplay: boolean): void {
  * One dig with the current settings, from the sources that can dig, with the crate sizes
  * known so far. The settings are copied: the user may change them while it runs.
  */
-async function dig(onProgress?: (step: DigStep) => void): Promise<CombinedDig> {
+async function dig(onProgress?: (step: DigStep) => void, signal?: AbortSignal): Promise<CombinedDig> {
   await ensureFreshLogin();
   const snapshot: Settings = structuredClone(settings);
-  return digCombined(snapshot, available(), window.fetch.bind(window), Math.random, crateSizes, onProgress);
+  const fetch: typeof window.fetch = signal ? (url, init) => window.fetch(url, { ...init, signal }) : window.fetch.bind(window);
+  return digCombined(snapshot, available(), fetch, Math.random, crateSizes, onProgress);
+}
+
+/** The dig the user started, so Stop can abort it; a new number makes a late result count for nothing. */
+let digController: AbortController | null = null;
+let digRun = 0;
+
+/** Resolves with `promise`, or rejects as soon as `signal` aborts. */
+function untilAborted<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    if (signal.aborted) return reject(new DOMException("Stopped", "AbortError"));
+    signal.addEventListener("abort", () => reject(new DOMException("Stopped", "AbortError")), { once: true });
+    promise.then(resolve, reject);
+  });
+}
+
+/** Stops the dig that is running: its requests are aborted and its result, if any, is dropped. */
+function stopDig(): void {
+  if (!shuffling) return;
+  digRun++;
+  digController?.abort();
+  digController = null;
+  shuffling = false;
+  toastWatch = null;
+  hideDigToast();
+  setStatus("Stopped.");
+  update();
 }
 
 /** Starts digging the next record in the background, unless one is pending for these settings. */
@@ -1743,7 +1798,11 @@ function failDigToast(message: string): void {
  * Dig! is busy (disabled) while a dig runs, so presses don't start a second one.
  */
 async function doShuffle(): Promise<void> {
+  if (shuffling) return stopDig();
   if (ui.shuffle.disabled) return;
+  const run = ++digRun;
+  digController = new AbortController();
+  const signal = digController.signal;
   const mode = settings.mode;
   // Said once per mode while the dialog is open: which sources are on but not set up.
   const note = notedModes.has(mode) ? "" : setupNote(settings, ytDlpFound);
@@ -1758,13 +1817,14 @@ async function doShuffle(): Promise<void> {
   update();
   let found = false;
   try {
-    let result = await takeAhead();
+    let result = await untilAborted(takeAhead(), signal);
     if (!result) {
       toastWatch = null;
       if (!ui.digToast.classList.contains("shown") || ui.digToast.classList.contains("error")) startDigToast(null);
       else setDigStep(null);
-      result = await dig(setDigStep);
+      result = await untilAborted(dig(setDigStep, signal), signal);
     }
+    if (run !== digRun) return;
     hideDigToast();
     if (closed) return;
     history = pushHistory(history, result.record);
@@ -1774,6 +1834,8 @@ async function doShuffle(): Promise<void> {
     notedModes.add(mode);
     found = true;
   } catch (error) {
+    // Stopped: stopDig has already tidied up.
+    if (run !== digRun) return;
     const message = error instanceof Error ? error.message : String(error);
     setStatus([message, note, takeLoginNote()].filter(Boolean).join(" "), true);
     failDigToast(message);
@@ -1784,8 +1846,11 @@ async function doShuffle(): Promise<void> {
     }
     if (note) notedModes.add(mode);
   } finally {
-    shuffling = false;
-    update();
+    if (run === digRun) {
+      shuffling = false;
+      digController = null;
+      update();
+    }
   }
   // After a failed dig, wait for the next press or a filter change: digging ahead would likely fail too.
   if (found) digAhead();
@@ -2009,6 +2074,7 @@ function wire(): void {
   ui.cancel.addEventListener("click", () => void close("cancel"));
   ui.use.addEventListener("click", () => void close("use"));
   wirePlayer();
+  wireCovers();
 
   ui.settingsButton.addEventListener("click", () => toggleSettings());
   ui.setupSettings.addEventListener("click", () => toggleSettings(true));
@@ -2060,8 +2126,13 @@ function wire(): void {
       // Escape in the Freesound login steps goes back to the button, and Settings stays open.
       if (settingsOpen() && pendingLogin) cancelLogin();
       else if (settingsOpen()) toggleSettings(false);
+      else if (shuffling) stopDig();
       else void close("cancel");
-    } else if (action === "shuffle") void doShuffle();
+    } else if (action === "shuffle") {
+      // Enter (in Additional terms) during a dig starts over with the new words; Space and Dig! stop it.
+      if (event.key === "Enter" && shuffling) stopDig();
+      void doShuffle();
+    }
     else if (action === "play") togglePlay();
     else if (action === "restart") restart();
     else if (action === "save") toggleSave();

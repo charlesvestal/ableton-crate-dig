@@ -1,7 +1,7 @@
 /** Types shared by the extension (Node) and the dialog page (browser). */
 
 /** Crate Dig's version, as in manifest.json and package.json (a test checks). Wikimedia's Api-User-Agent names it. */
-export const VERSION = "0.2.1";
+export const VERSION = "0.2.2";
 
 /** Where a record came from. Records saved before NASA was dropped are left out when history loads. */
 export type SourceId = "archive" | "europeana" | "discogs" | "freesound" | "wikimedia";

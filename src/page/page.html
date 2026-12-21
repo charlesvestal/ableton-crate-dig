@@ -183,6 +183,10 @@
     position: absolute; left: 0; top: 4px; width: 12px; height: 12px; margin-left: -6px; border-radius: 50%; background: var(--text);
   }
   #track.loading #handle { opacity: 0.4; }
+  /* Waiting for audio to arrive: the track pulses. */
+  #track.buffering #progress { animation: pulse 1.2s ease-in-out infinite; }
+  #track.buffering { animation: pulse 1.2s ease-in-out infinite; }
+  @keyframes pulse { 50% { opacity: 0.45; } }
   .play-button {
     width: 36px; height: 36px; flex: none; border-radius: 50%; border: none; background: var(--text); color: var(--bg);
     display: flex; align-items: center; justify-content: center; padding: 0;
@@ -228,16 +232,15 @@
     box-shadow: 0 6px 20px rgba(0, 0, 0, 0.55); pointer-events: none;
     opacity: 0; transition: opacity 0.18s ease, transform 0.18s ease;
   }
-  #toast.shown, .toast.shown { opacity: 1; transform: translate(-50%, 0); }
+  /* A toast on show takes clicks, so nothing under it can be clicked by mistake. */
+  #toast.shown, .toast.shown { opacity: 1; transform: translate(-50%, 0); pointer-events: auto; }
   #toast.error, .toast.error { color: var(--bad); }
   #toast { z-index: 101; }
   /*
    * The digging toast can carry a no-match or error message: it may wrap, up to the
-   * window's width. That message sits over the record card (dimmed by then), clear of the
-   * filters and the History strip.
+   * window's width. It sits over the record card, clear of the filters and the History strip.
    */
-  #dig-toast { white-space: normal; max-width: calc(100vw - 64px); text-align: center; line-height: 1.35; }
-  #dig-toast.error { bottom: auto; top: 200px; }
+  #dig-toast { white-space: normal; max-width: calc(100vw - 64px); text-align: center; line-height: 1.35; bottom: auto; top: 200px; }
   .spinner {
     flex: none; width: 12px; height: 12px; border-radius: 50%; border: 2px solid var(--line2); border-top-color: var(--accent);
     animation: spin 0.8s linear infinite;
@@ -467,7 +470,7 @@
     </div>
     <button id="shuffle" title="Dig up a random record (Space)">
       <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 3h5v5"></path><path d="M4 20 21 3"></path><path d="M21 16v5h-5"></path><path d="m15 15 6 6"></path><path d="M4 4l5 5"></path></svg>
-      Dig!
+      <span id="shuffle-label">Dig!</span>
     </button>
   </div>
 
@@ -519,6 +522,7 @@
         <button id="play" class="play-button" aria-label="Play" title="Play or pause (P)">
           <svg id="icon-play" width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4v16l13-8z"></path></svg>
           <svg id="icon-pause" class="hidden" width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="5" y="4" width="5" height="16" rx="1"></rect><rect x="14" y="4" width="5" height="16" rx="1"></rect></svg>
+          <span id="play-spinner" class="spinner hidden" aria-hidden="true"></span>
         </button>
         <button id="restart" class="ghost icon-only" aria-label="Restart" title="Restart (R)">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7"></path><path d="M3 4v5h5"></path></svg>

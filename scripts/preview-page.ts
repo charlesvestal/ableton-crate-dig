@@ -127,6 +127,16 @@ const wrapper = createServer((req: IncomingMessage, res: ServerResponse) => {
     res.writeHead(200, { "Content-Type": "audio/wav", "Cache-Control": "no-store" }).end(silentWav(1));
     return;
   }
+  // Audio that takes 3 s to start arriving, for the buffering check.
+  if (route === "/__slow.wav") {
+    setTimeout(() => res.writeHead(200, { "Content-Type": "audio/wav", "Cache-Control": "no-store" }).end(silentWav(6)), 3000);
+    return;
+  }
+  // A cover that fails, as archive.org's __ia_thumb.jpg sometimes does.
+  if (route === "/__cover500.jpg") {
+    res.writeHead(500, { "Content-Type": "text/plain", "Cache-Control": "no-store" }).end("Internal Server Error");
+    return;
+  }
   if (route === "/state") stateRequests++;
   if (route === "/state" && stateOverride) {
     res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" }).end(JSON.stringify(stateOverride));
@@ -301,7 +311,9 @@ async function key(cdp: Cdp, key: string, code = key, vk = 0): Promise<void> {
   await sleep(150);
 }
 
-const DIG_DONE = `document.getElementById("shuffle").disabled === false && document.getElementById("status").textContent !== "Digging…"`;
+/** No dig is running (while one runs, Dig! reads Stop, stays enabled and is aria-busy). */
+const DIG_IDLE = `document.getElementById("shuffle").getAttribute("aria-busy") === "false" && !document.getElementById("shuffle").disabled`;
+const DIG_DONE = `${DIG_IDLE} && document.getElementById("status").textContent !== "Digging…"`;
 
 interface Shown {
   title: string;
@@ -338,7 +350,8 @@ function shownRecord(cdp: Cdp): Promise<Shown> {
 
 /** Clicks Dig! and waits for the dig to finish. */
 async function digOnce(cdp: Cdp, what: string): Promise<Shown> {
-  await cdp.waitFor(`!document.getElementById("shuffle").disabled`, 60000, `Dig! before ${what}`);
+  // A press while a dig runs would stop it: wait until none runs.
+  await cdp.waitFor(DIG_IDLE, 90000, `Dig! before ${what}`);
   await cdp.eval(`document.getElementById("shuffle").click()`);
   await cdp.waitFor(DIG_DONE, 90000, what);
   return shownRecord(cdp);
@@ -688,18 +701,23 @@ async function checkFocusKeys(cdp: Cdp, record: Check): Promise<void> {
   await settle(cdp);
 
   // A mouse click on Back, then Space: Space digs; it doesn't press Back again.
+  // No dig runs by now (Space during one would stop it), so Space starts a new dig.
+  await cdp.waitFor(DIG_DONE, 60000, "no dig before Back");
   const back = await centerOf(cdp, "#back");
+  const beforeBack = await view();
   await click(cdp, back.x, back.y);
   const afterBack = await view();
   await key(cdp, " ", "Space", 32);
   await sleep(300);
+  await cdp.waitFor(DIG_DONE, 60000, "the dig after Back, Space");
   const spacedAfterBack = await view();
+  const statusAfterBack = await cdp.eval<string>(`document.getElementById("status").textContent`);
   record(
     "after a click on Back, focus leaves the button, and Space digs instead of going back again",
-    afterBack.focus === "body" && (spacedAfterBack.busy || spacedAfterBack.firstChip !== afterBack.firstChip),
-    `focus after Back ${afterBack.focus}; card "${afterBack.title}" → "${spacedAfterBack.title}"; digging ${spacedAfterBack.busy}; first chip "${afterBack.firstChip}" → "${spacedAfterBack.firstChip}"`,
+    afterBack.focus === "body" && afterBack.title !== beforeBack.title && spacedAfterBack.firstChip !== afterBack.firstChip &&
+      spacedAfterBack.title !== afterBack.title && statusAfterBack !== "Stopped.",
+    `card "${beforeBack.title}" → Back "${afterBack.title}" (focus ${afterBack.focus}) → Space "${spacedAfterBack.title}"; first chip "${afterBack.firstChip}" → "${spacedAfterBack.firstChip}"; status "${statusAfterBack}"`,
   );
-  await cdp.waitFor(DIG_DONE, 60000, "the dig after Back, Space");
   await settle(cdp);
 
   // Keyboard users still see where focus is: Tab gives the focused element a focus ring.
@@ -714,9 +732,14 @@ async function checkFocusKeys(cdp: Cdp, record: Check): Promise<void> {
 
 /** Clicks Cancel and returns the DialogResult the page sends, or null. */
 async function cancelResult(cdp: Cdp): Promise<DialogResult | null> {
+  return closeResult(cdp, () => cdp.eval(`document.getElementById("cancel").click()`));
+}
+
+/** Runs `trigger` (which should close the dialog) and returns the DialogResult the page sends, or null. */
+async function closeResult(cdp: Cdp, trigger: () => Promise<unknown>): Promise<DialogResult | null> {
   const before = results.length;
   const arrived = new Promise<void>((resolve) => waiters.push(resolve));
-  await cdp.eval(`document.getElementById("cancel").click()`);
+  await trigger();
   await Promise.race([arrived, sleep(5000)]);
   const message = results[before] as { params?: unknown[] } | undefined;
   if (!message) return null;
@@ -1427,10 +1450,6 @@ async function checkDigToast(cdp: Cdp, record: Check): Promise<void> {
   const historyBefore = await cdp.eval<number>(`document.querySelectorAll("#history .chip").length`);
   await setText(cdp, "records-terms", "waltz");
   await cdp.eval(`document.getElementById("shuffle").click()`);
-  const busy = await cdp.eval<{ disabled: boolean; busy: string | null }>(`({ disabled: document.getElementById("shuffle").disabled, busy: document.getElementById("shuffle").getAttribute("aria-busy") })`);
-  // Presses while it digs do nothing.
-  await cdp.eval(`document.getElementById("shuffle").click(); document.getElementById("shuffle").click()`);
-  await key(cdp, " ", "Space", 32);
   const during = await toastNow();
   await cdp.waitFor(DIG_DONE, 90000, "the dig with the toast");
   await sleep(400);
@@ -1444,11 +1463,7 @@ async function checkDigToast(cdp: Cdp, record: Check): Promise<void> {
     (during.shown || named.length > 0) && during.role === "status" && during.live === "polite" && named.length > 0 && !after.shown && !after.error,
     `during: "${during.text}" (shown ${during.shown}); seen ${[...new Set(log.filter((e) => e.shown).map((e) => e.text))].map((t) => `"${t}"`).join(", ")}; with the spinner ${named.length}; after: shown ${after.shown}, error ${after.error}`,
   );
-  record(
-    "Dig! is busy while a dig runs (disabled, aria-busy), so more presses and Space don't start a second dig",
-    busy.disabled && busy.busy === "true" && historyAfter === historyBefore + 1,
-    `disabled ${busy.disabled}, aria-busy ${busy.busy}; History ${historyBefore} → ${historyAfter}`,
-  );
+  record("the dig adds one record to History", historyAfter === historyBefore + 1, `History ${historyBefore} → ${historyAfter}`);
 
   // A record dug ahead shows at once, without the toast.
   await settle(cdp);
@@ -1578,6 +1593,250 @@ async function checkDigToast(cdp: Cdp, record: Check): Promise<void> {
   await cdp.eval(`document.getElementById("settings-done").click()`);
 }
 
+/**
+ * A window.__mock for the Stop checks: a request to another host made with a signal (a dig
+ * the user started) hangs until that signal aborts; one without (a dig ahead) fails at once.
+ * window.__hung counts the requests that hung, window.__aborted those of them that aborted.
+ */
+const HANG_MOCK = `(() => {
+  window.__hung = 0;
+  window.__aborted = 0;
+  window.__mock = (url, init) => {
+    if (url.startsWith(location.origin)) return null;
+    const signal = init && init.signal;
+    if (!signal) return Promise.reject(new TypeError("Failed to fetch"));
+    if (signal.aborted) return Promise.reject(new DOMException("The operation was aborted.", "AbortError"));
+    window.__hung++;
+    return new Promise((_, reject) => signal.addEventListener("abort", () => {
+      window.__aborted++;
+      reject(new DOMException("The operation was aborted.", "AbortError"));
+    }, { once: true }));
+  };
+})()`;
+
+interface DigButton {
+  label: string;
+  stop: boolean;
+  disabled: boolean;
+  busy: string | null;
+  status: string;
+  toast: boolean;
+  history: number;
+  title: string;
+}
+
+/** Dig! (or Stop), the status, the digging toast and History. */
+function digButton(cdp: Cdp): Promise<DigButton> {
+  return cdp.eval(`(() => {
+    const b = document.getElementById("shuffle");
+    return {
+      label: document.getElementById("shuffle-label").textContent,
+      stop: b.classList.contains("stop"),
+      disabled: b.disabled,
+      busy: b.getAttribute("aria-busy"),
+      status: document.getElementById("status").textContent,
+      toast: document.getElementById("dig-toast").classList.contains("shown"),
+      history: document.querySelectorAll("#history .chip").length,
+      title: document.getElementById("title").textContent,
+    };
+  })()`);
+}
+
+/**
+ * Stop: while a dig runs Dig! reads Stop and stays enabled; a click, Space or Escape stops
+ * the dig (its requests abort, a late result is dropped, the toast goes, the status says
+ * Stopped.); a dig after a stop works; Escape with no dig running still closes the dialog.
+ * Also checks that the digging toast sits clear of the History strip and takes the clicks
+ * that land on it.
+ */
+async function checkStop(cdp: Cdp, record: Check): Promise<void> {
+  /** Starts a dig with new terms (so nothing dug ahead fits) while `mock` answers the requests. */
+  const startDig = async (terms: string, mock: string) => {
+    await cdp.waitFor(DIG_DONE, 90000, `no dig before "${terms}"`);
+    await cdp.eval(mock);
+    await setText(cdp, "records-terms", terms);
+    await cdp.eval(`document.activeElement && document.activeElement.blur()`);
+    await cdp.eval(`document.getElementById("shuffle").click()`);
+  };
+
+  // A click on Stop.
+  const before = await digButton(cdp);
+  await startDig("stop test one", HANG_MOCK);
+  await cdp.waitFor(`window.__hung > 0`, 10000, "a request to hang").catch(() => null);
+  const during = await digButton(cdp);
+  const toast = await cdp.eval<{ shown: boolean; overlap: boolean; hit: boolean; at: string; pointer: string }>(`(() => {
+    const t = document.getElementById("dig-toast");
+    const r = t.getBoundingClientRect();
+    const h = document.querySelector(".history").getBoundingClientRect();
+    const at = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+    return {
+      shown: t.classList.contains("shown"),
+      overlap: r.left < h.right && r.right > h.left && r.top < h.bottom && r.bottom > h.top,
+      hit: at !== null && t.contains(at),
+      at: at ? at.id || at.className || at.tagName : "nothing",
+      pointer: getComputedStyle(t).pointerEvents,
+    };
+  })()`);
+  await sleep(250); // the toast fades in
+  await screenshot(cdp, `${screenshotPrefix}stop.png`);
+  record(
+    "while a dig runs, Dig! reads Stop and stays enabled (aria-busy)",
+    during.label === "Stop" && during.stop && !during.disabled && during.busy === "true",
+    `label "${during.label}", class stop ${during.stop}, disabled ${during.disabled}, aria-busy ${during.busy}`,
+  );
+  record(
+    "the digging toast sits clear of the History strip, and a click on it lands on the toast, not what is under it",
+    toast.shown && !toast.overlap && toast.hit && toast.pointer === "auto",
+    `shown ${toast.shown}; overlaps History ${toast.overlap}; element at its centre ${toast.at} (in the toast ${toast.hit}); pointer-events ${toast.pointer}`,
+  );
+  const stopButton = await centerOf(cdp, "#shuffle");
+  await click(cdp, stopButton.x, stopButton.y);
+  await sleep(300);
+  const clicked = await digButton(cdp);
+  const aborted = await cdp.eval<{ hung: number; aborted: number }>(`({ hung: window.__hung, aborted: window.__aborted })`);
+  await sleep(1500);
+  const later = await digButton(cdp);
+  record(
+    "a click on Stop stops the dig: its requests abort, History doesn't grow, the toast goes, and the status says Stopped.",
+    aborted.hung > 0 && aborted.aborted === aborted.hung && clicked.busy === "false" && clicked.label === "Dig!" && !clicked.stop &&
+      clicked.status === "Stopped." && !clicked.toast && clicked.history === before.history && later.history === before.history && later.status === "Stopped.",
+    `${aborted.aborted} of ${aborted.hung} request(s) aborted; label "${clicked.label}", aria-busy ${clicked.busy}; status "${clicked.status}"; toast ${clicked.toast}; History ${before.history} → ${clicked.history} → ${later.history}`,
+  );
+
+  // Space, with requests that answer 2.5 s late and ignore the abort: the late result is dropped.
+  await startDig("stop test two", `window.__mock = (url) => url.startsWith(location.origin) ? null : new Promise((r) => setTimeout(() => r(window.__realFetch(url)), 2500))`);
+  await sleep(500);
+  const spaceDuring = await digButton(cdp);
+  await key(cdp, " ", "Space", 32);
+  const spaced = await digButton(cdp);
+  await sleep(8000);
+  const spaceLater = await digButton(cdp);
+  record(
+    "Space stops a running dig, and its late result is dropped",
+    spaceDuring.busy === "true" && spaced.busy === "false" && spaced.status === "Stopped." && !spaced.toast &&
+      spaceLater.history === before.history && spaceLater.title === before.title && spaceLater.status === "Stopped.",
+    `aria-busy ${spaceDuring.busy} → ${spaced.busy}; status "${spaced.status}"; 8 s later: History ${before.history} → ${spaceLater.history}, card "${before.title}" → "${spaceLater.title}", status "${spaceLater.status}"`,
+  );
+
+  // Escape: stops the dig and doesn't close the dialog.
+  const sentBefore = results.length;
+  await startDig("stop test three", HANG_MOCK);
+  await cdp.waitFor(`window.__hung > 0`, 10000, "a request to hang").catch(() => null);
+  const escDuring = await digButton(cdp);
+  await key(cdp, "Escape", "Escape", 27);
+  await sleep(300);
+  const escaped = await digButton(cdp);
+  const escAborted = await cdp.eval<{ hung: number; aborted: number }>(`({ hung: window.__hung, aborted: window.__aborted })`);
+  record(
+    "Escape stops a running dig, and the dialog stays open",
+    escDuring.busy === "true" && escaped.busy === "false" && escaped.status === "Stopped." && !escaped.toast &&
+      escAborted.hung > 0 && escAborted.aborted === escAborted.hung && escaped.history === before.history && results.length === sentBefore,
+    `aria-busy ${escDuring.busy} → ${escaped.busy}; status "${escaped.status}"; ${escAborted.aborted} of ${escAborted.hung} request(s) aborted; sent ${results.length - sentBefore} result(s)`,
+  );
+
+  // A dig after a stop works as usual.
+  await cdp.eval(`window.__mock = null`);
+  await setText(cdp, "records-terms", "");
+  await settle(cdp);
+  const fresh = await digOnce(cdp, "a dig after a stop");
+  const freshButton = await digButton(cdp);
+  record(
+    "a dig after a stop works: a new record, in History, and Dig! reads Dig! again",
+    VIA.test(fresh.status) && freshButton.history === before.history + 1 && fresh.title !== before.title && freshButton.label === "Dig!" && freshButton.busy === "false",
+    `"${fresh.title}"; status "${fresh.status}"; History ${before.history} → ${freshButton.history}; label "${freshButton.label}"`,
+  );
+
+  // Escape with no dig running still closes the dialog.
+  await settle(cdp);
+  await cdp.waitFor(DIG_DONE, 60000, "no dig before Escape");
+  const escClosed = await closeResult(cdp, () => key(cdp, "Escape", "Escape", 27));
+  record("Escape with no dig running closes the dialog (Cancel)", escClosed?.action === "cancel", `sent ${escClosed ? escClosed.action : "nothing"}`);
+}
+
+/**
+ * Buffering: audio asked to play that hasn't arrived yet shows a spinner on Play, "Loading…"
+ * for the time and a pulsing track; once it plays, the time counts.
+ */
+async function checkBuffering(cdp: Cdp, record: Check): Promise<void> {
+  const slow = fakeRecord(950, { audioUrl: `${url}__slow.wav` });
+  await reloadWith(cdp, { ...crateState([fakeRecord(951), slow], []), settings: { ...defaultSettings(), autoplay: true } }, "the buffering check");
+  const player = () =>
+    cdp.eval<{ spinner: boolean; pause: boolean; play: boolean; elapsed: string; buffering: boolean; label: string; paused: boolean; time: number; src: string }>(`(() => {
+      const a = document.getElementById("audio");
+      return {
+        spinner: !document.getElementById("play-spinner").classList.contains("hidden"),
+        pause: !document.getElementById("icon-pause").classList.contains("hidden"),
+        play: !document.getElementById("icon-play").classList.contains("hidden"),
+        elapsed: document.getElementById("elapsed").textContent,
+        buffering: document.getElementById("track").classList.contains("buffering"),
+        label: document.getElementById("play").getAttribute("aria-label"),
+        paused: a.paused,
+        time: a.currentTime,
+        src: a.getAttribute("src") || "",
+      };
+    })()`);
+  // Autoplay on: a click on its History chip plays the slow record.
+  const chip = await centerOf(cdp, "#history .chip", 1);
+  await click(cdp, chip.x, chip.y);
+  await sleep(600);
+  const waiting = await player();
+  await screenshot(cdp, `${screenshotPrefix}buffering.png`);
+  record(
+    "while the audio hasn't arrived, Play shows a spinner, the time reads Loading… and the track pulses",
+    waiting.src.endsWith("__slow.wav") && !waiting.paused && waiting.spinner && !waiting.pause && !waiting.play &&
+      waiting.elapsed === "Loading…" && waiting.buffering && waiting.label === "Loading audio. Pause",
+    `src ${waiting.src.split("/").pop()}; spinner ${waiting.spinner}; elapsed "${waiting.elapsed}"; track.buffering ${waiting.buffering}; label "${waiting.label}"`,
+  );
+  await cdp.waitFor(`document.getElementById("audio").currentTime >= 1.2`, 15000, "the slow audio to play").catch(() => null);
+  const played = await player();
+  record(
+    "once the audio plays, the spinner goes and the time counts",
+    !played.paused && played.time >= 1.2 && !played.spinner && played.pause && !played.buffering && /^0:0[1-9]$/.test(played.elapsed) && played.label === "Pause",
+    `time ${played.time.toFixed(1)} s; elapsed "${played.elapsed}"; spinner ${played.spinner}; track.buffering ${played.buffering}; label "${played.label}"`,
+  );
+  await cdp.eval(`document.getElementById("audio").pause()`);
+}
+
+/** A cover that fails to load: the card falls back to the drawn label, and a tile hides its image. */
+async function checkCoverFallback(cdp: Cdp, record: Check): Promise<void> {
+  const cover = `${url}__cover500.jpg`;
+  const disc = fakeRecord(960, { cover });
+  const tile = fakeRecord(961, { source: "freesound", cover });
+  await reloadWith(cdp, crateState([disc, tile], []), "the cover fallback check");
+  await cdp.waitFor(`document.getElementById("disc-img").classList.contains("hidden")`, 5000, "the cover to fail").catch(() => null);
+  const card = await cdp.eval<{ img: boolean; src: string | null; name: boolean; nameText: string; title: boolean; broken: boolean }>(`(() => {
+    const img = document.getElementById("disc-img");
+    const shown = (id) => { const e = document.getElementById(id); return !e.classList.contains("hidden") && e.offsetParent !== null; };
+    return {
+      img: shown("disc-img"),
+      src: img.getAttribute("src"),
+      name: shown("disc-name"),
+      nameText: document.getElementById("disc-name").textContent,
+      title: shown("disc-title"),
+      broken: [...document.querySelectorAll("#record img")].some((i) => !i.classList.contains("hidden") && i.offsetParent !== null && i.getAttribute("src") && i.complete && i.naturalWidth === 0),
+    };
+  })()`);
+  await screenshot(cdp, `${screenshotPrefix}cover-fallback.png`);
+  record(
+    "a cover that fails to load falls back to the drawn label with name and title, with no broken image",
+    !card.img && card.src === null && card.name && card.nameText.length > 0 && card.title && !card.broken,
+    `label photo shown ${card.img} (src ${card.src}); name "${card.nameText}" shown ${card.name}; title shown ${card.title}; broken image ${card.broken}`,
+  );
+  const chip = await centerOf(cdp, "#history .chip", 1);
+  await click(cdp, chip.x, chip.y);
+  await cdp.waitFor(`document.getElementById("tile-img").classList.contains("hidden")`, 5000, "the tile's cover to fail").catch(() => null);
+  const tileState = await cdp.eval<{ tile: boolean; img: boolean; src: string | null }>(`({
+    tile: !document.getElementById("tile").classList.contains("hidden"),
+    img: !document.getElementById("tile-img").classList.contains("hidden"),
+    src: document.getElementById("tile-img").getAttribute("src"),
+  })`);
+  record(
+    "a tile whose cover fails to load hides the image",
+    tileState.tile && !tileState.img && tileState.src === null,
+    `tile shown ${tileState.tile}; image shown ${tileState.img} (src ${tileState.src})`,
+  );
+}
+
 async function check(chrome: string): Promise<boolean> {
   const { proc, port, dir } = await launchChrome(chrome);
   const checks: { name: string; ok: boolean; detail: string }[] = [];
@@ -1637,6 +1896,10 @@ async function check(chrome: string): Promise<boolean> {
       await checkCrate(cdp, record);
       stateOverride = null;
       await checkDigToast(cdp, record);
+      await checkStop(cdp, record);
+      stateOverride = null;
+      await checkBuffering(cdp, record);
+      await checkCoverFallback(cdp, record);
       stateOverride = null;
       await checkFocusKeys(cdp, record);
       stateOverride = null;
@@ -1645,7 +1908,7 @@ async function check(chrome: string): Promise<boolean> {
 
     // 3. The first dig happens on its own (the empty panel says so: checked with the
     // digging toast). Without a Discogs token, its status says to enable additional sources, once.
-    await cdp.waitFor(`!document.getElementById("shuffle").disabled && document.getElementById("status").textContent !== "Digging…"`, 90000, "the first dig");
+    await cdp.waitFor(DIG_DONE + ` && !document.getElementById("record").classList.contains("hidden")`, 90000, "the first dig");
     const first = await shownRecord(cdp);
     const missing = [!state.settings.europeanaKey ? "Europeana" : "", !state.settings.discogsToken ? "Discogs" : ""].filter(Boolean);
     const expectedNote = missing.length ? "Enable additional sources in Settings." : "";
@@ -1902,7 +2165,10 @@ async function check(chrome: string): Promise<boolean> {
       sfxSearches.length > 0 && sfxSearches.every((u) => u.includes('subject:"field recording"') && u.includes("-collection:frameworkradio")) &&
         (!state.settings.europeanaKey ||
           (euSearches.length > 0 && euSearches.every((u) => u.includes('DATA_PROVIDER:"Naturalis Biodiversity Center"') && !u.includes("theme=music")))),
-      `${sfxSearches.length} archive.org and ${euSearches.length} Europeana search(es)`,
+      `${sfxSearches.length} archive.org and ${euSearches.length} Europeana search(es)` +
+        [...sfxSearches.filter((u) => !u.includes('subject:"field recording"') || !u.includes("-collection:frameworkradio")),
+          ...euSearches.filter((u) => !u.includes('DATA_PROVIDER:"Naturalis Biodiversity Center"') || u.includes("theme=music"))]
+          .slice(0, 3).map((u) => `; off: ${u.replace(/wskey=[^&]+/, "wskey=…")}`).join(""),
     );
     record(
       `every Sounds record fits at ${WIDTH}×${HEIGHT}, and the new providers show the drawn record`,
@@ -2209,6 +2475,10 @@ async function check(chrome: string): Promise<boolean> {
     await checkCrate(cdp, record);
     stateOverride = null;
     await checkDigToast(cdp, record);
+    await checkStop(cdp, record);
+    stateOverride = null;
+    await checkBuffering(cdp, record);
+    await checkCoverFallback(cdp, record);
     stateOverride = null;
     await checkFocusKeys(cdp, record);
     stateOverride = null;
@@ -2540,6 +2810,8 @@ const stubClipboardSource = `() => {
   window.__slow = localStorage.getItem("crate-dig-slow") ? new RegExp(localStorage.getItem("crate-dig-slow")) : null;
   // window.__mock(url, init), when set, may answer a request itself (with a Response), for the Freesound login check.
   window.__mock = null;
+  // The real fetch, for mocks that answer late.
+  window.__realFetch = realFetch;
   window.__requests = [];
   window.fetch = async (url, init) => {
     window.__urls.push(String(url));

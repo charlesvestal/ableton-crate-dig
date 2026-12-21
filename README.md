@@ -50,6 +50,7 @@ Short sounds (under 30 seconds) and loops come in warped and looping, so they pl
 ## Using the dialog
 
 - **Records / Sounds** at the top picks the crate. Set the filters and click **Dig!**.
+- While a dig runs, **Dig!** reads **Stop**. Click it, or press Space or Escape, to stop the dig.
 - **Play**, **restart** and the player bar let you listen. **Back** goes to the previous record, and the **History** strip lists what you've heard.
 - **Use This** brings the record into Live. **Cancel** in the progress window stops the download.
 - The **bookmark** in the corner of a record saves it for later.
