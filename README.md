@@ -94,3 +94,7 @@ See [DEVELOPMENT.md](DEVELOPMENT.md) for building, testing, how the sources and 
 ## License
 
 MIT. See [LICENSE](LICENSE).
+
+## AI Disclaimer
+
+Crate Dig was made with assistance from Claude Code. It is built with love and tested by a real human. 
