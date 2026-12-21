@@ -242,9 +242,20 @@ describe("parseDialogResult", () => {
       history: [record],
     });
   });
-  it("cancels with the fallback when a use result has no valid record", () => {
-    expect(parseDialogResult(JSON.stringify({ action: "use", settings: {}, history: [] }), fallback)).toEqual(cancel);
-    expect(parseDialogResult(JSON.stringify({ action: "use", record: { id: 1 }, settings: {}, history: [] }), fallback)).toEqual(cancel);
+  it("cancels when a use result has no valid record, keeping the page's settings, History, Saved and Used", () => {
+    // A record the page sent that doesn't pass (here a fileSize of null) must not wipe History or drop settings changes.
+    const saved = [{ record, savedAt: 5 }];
+    const used = [{ record, usedAt: 6, target: "Slot 1-Audio", project: "P", projectPath: "/p" }];
+    const page = { settings: { autoplay: false }, history: [record], saved, used };
+    for (const bad of [undefined, { id: 1 }, { ...record, fileSize: null }]) {
+      expect(parseDialogResult(JSON.stringify({ action: "use", record: bad, ...page }), fallback)).toEqual({
+        action: "cancel",
+        settings: { ...defaultSettings(), autoplay: false },
+        history: [record],
+        saved,
+        used,
+      });
+    }
   });
   it("uses the fallback settings when settings are missing", () => {
     expect(parseDialogResult(JSON.stringify({ action: "cancel", history: [record] }), fallback)).toEqual({

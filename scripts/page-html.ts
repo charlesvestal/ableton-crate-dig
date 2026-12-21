@@ -7,6 +7,20 @@ import { fileURLToPath } from "node:url";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const PLACEHOLDER = "<!--SCRIPT-->";
+const FONTS_PLACEHOLDER = "/*FONTS*/";
+
+/** The page's fonts (src/page/fonts, Latin only, OFL), as @font-face rules with the files inlined. */
+function fontFaces(): string {
+  const face = (family: string, file: string, weight: string) => {
+    const data = fs.readFileSync(path.join(root, "src/page/fonts", file)).toString("base64");
+    return `@font-face { font-family: "${family}"; font-style: normal; font-weight: ${weight}; font-display: block; src: url("data:font/woff2;base64,${data}") format("woff2"); }`;
+  };
+  // The OFL asks for the copyright and licence to go with the fonts: the page carries them in a comment.
+  const licences = ["OFL-Inter.txt", "OFL-DM-Serif-Display.txt"]
+    .map((file) => fs.readFileSync(path.join(root, "src/page/fonts", file), "utf8").replace(/\*\//g, "* /"))
+    .join("\n\n");
+  return [`/*\n${licences}\n*/`, face("Inter", "inter-latin-wght.woff2", "100 900"), face("DM Serif Display", "dm-serif-display-latin-400.woff2", "400")].join("\n  ");
+}
 
 /** page.html with the bundled page.ts in place of <!--SCRIPT-->. */
 export async function buildPageHtml(production: boolean): Promise<string> {
@@ -24,8 +38,9 @@ export async function buildPageHtml(production: boolean): Promise<string> {
   const script = result.outputFiles[0].text.replace(/<\/script/gi, "<\\/script");
   const template = fs.readFileSync(path.join(root, "src/page/page.html"), "utf8");
   if (!template.includes(PLACEHOLDER)) throw new Error(`page.html has no ${PLACEHOLDER}`);
-  // A function replacement, so "$" in the script is not read as a pattern.
-  return template.replace(PLACEHOLDER, () => `<script>\n${script}</script>`);
+  if (!template.includes(FONTS_PLACEHOLDER)) throw new Error(`page.html has no ${FONTS_PLACEHOLDER}`);
+  // Function replacements, so "$" in the script is not read as a pattern.
+  return template.replace(FONTS_PLACEHOLDER, () => fontFaces()).replace(PLACEHOLDER, () => `<script>\n${script}</script>`);
 }
 
 /** Lets the main bundle `import html from "page-html"`. */

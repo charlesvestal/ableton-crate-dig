@@ -1,9 +1,9 @@
-import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { defaultSettings, HISTORY_LIMIT, type DigRecord, type SavedRecord } from "../src/model.js";
-import { loadState, saveState } from "../src/state.js";
+import { loadState, putFirstInHistory, saveState } from "../src/state.js";
 
 const record: DigRecord = {
   source: "discogs",
@@ -105,5 +105,70 @@ describe("saveState", () => {
     const history = Array.from({ length: HISTORY_LIMIT + 5 }, (_, i) => ({ ...record, id: String(i) }));
     saveState(path, { settings: defaultSettings(), history });
     expect(JSON.parse(readFileSync(path, "utf8")).history).toHaveLength(HISTORY_LIMIT);
+  });
+});
+
+describe("a state file that can't be read", () => {
+  it("is moved aside before anything can save over it, and logged", () => {
+    const dir = tempDir();
+    const path = join(dir, "state.json");
+    writeFileSync(path, "{not json");
+    const logs: string[] = [];
+    expect(loadState(path, (m) => logs.push(m), () => 1766336400000)).toEqual({ settings: defaultSettings(), history: [], saved: [], used: [] });
+    const files = readdirSync(dir).sort();
+    expect(files).toEqual(["state.json.bad-2025-12-21T17-00-00-000Z"]);
+    expect(readFileSync(join(dir, files[0]), "utf8")).toBe("{not json");
+    expect(logs.join("\n")).toContain("state.json.bad-2025-12-21T17-00-00-000Z");
+    saveState(path, { settings: defaultSettings(), history: [record] });
+    expect(readdirSync(dir).sort()).toEqual(["state.json", "state.json.bad-2025-12-21T17-00-00-000Z"]);
+  });
+  it("is moved aside when it holds something other than an object", () => {
+    const dir = tempDir();
+    const path = join(dir, "state.json");
+    writeFileSync(path, "[1,2]");
+    loadState(path, () => {});
+    expect(readdirSync(dir).some((f) => f.startsWith("state.json.bad-"))).toBe(true);
+    expect(readdirSync(dir)).not.toContain("state.json");
+  });
+  it("is moved aside when it can't be read at all (a folder in its place)", () => {
+    const dir = tempDir();
+    const path = join(dir, "state.json");
+    mkdirSync(path);
+    const logs: string[] = [];
+    expect(loadState(path, (m) => logs.push(m)).history).toEqual([]);
+    expect(readdirSync(dir).some((f) => f.startsWith("state.json.bad-"))).toBe(true);
+    expect(logs.length).toBeGreaterThan(0);
+  });
+  it("leaves a missing file alone", () => {
+    const dir = tempDir();
+    loadState(join(dir, "state.json"), () => {});
+    expect(readdirSync(dir)).toEqual([]);
+  });
+});
+
+describe("putFirstInHistory", () => {
+  it("puts a record first in History, once, keeping everything else", () => {
+    const path = join(tempDir(), "state.json");
+    const other: DigRecord = { ...record, id: "other" };
+    const saved: SavedRecord[] = [{ record: other, savedAt: 5 }];
+    saveState(path, { settings: { ...defaultSettings(), autoplay: false }, history: [other, record], saved, used: [] });
+    putFirstInHistory(path, record);
+    const state = loadState(path);
+    expect(state.history.map((r) => r.id)).toEqual(["123", "other"]);
+    expect(state.saved).toEqual(saved);
+    expect(state.settings.autoplay).toBe(false);
+  });
+});
+
+describe("a login refreshed while downloading", () => {
+  it("is saved with the settings, keeping History, Saved and Used", () => {
+    const path = join(tempDir(), "state.json");
+    const saved: SavedRecord[] = [{ record, savedAt: 1 }];
+    saveState(path, { settings: defaultSettings(), history: [record], saved, used: [] });
+    const auth = { accessToken: "new", refreshToken: "r2", expiresAt: 99, username: "tom" };
+    saveState(path, { settings: { ...defaultSettings(), freesoundAuth: auth }, history: [record] });
+    const state = loadState(path);
+    expect(state.settings.freesoundAuth).toEqual(auth);
+    expect(state.saved).toEqual(saved);
   });
 });

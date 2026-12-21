@@ -187,10 +187,10 @@ describe("shuffle: archive.org", () => {
 
   it("reports HTTP errors and no connection", async () => {
     await expect(shuffle(archiveSettings(), fakeFetch([[/./, { status: 503 }]]), seq())).rejects.toThrow(
-      "archive.org: HTTP 503",
+      "archive.org isn't answering right now. Try again in a minute.",
     );
     await expect(shuffle(archiveSettings(), fakeFetch([[/./, "offline"]]), seq())).rejects.toThrow(
-      "No connection to archive.org.",
+      "Can't reach archive.org. Check your connection and try again.",
     );
   });
 
@@ -319,9 +319,9 @@ describe("shuffle: Discogs", () => {
   });
 
   it.each([
-    [401, "Discogs refused the token."],
-    [429, "Discogs rate limit: wait a minute."],
-    [500, "Discogs: HTTP 500"],
+    [401, "Discogs refused the token. Check it in Settings."],
+    [429, "Discogs is busy. Wait a minute and try again."],
+    [500, "Discogs isn't answering right now. Try again in a minute."],
   ])("reports HTTP %i", async (status, message) => {
     await expect(shuffle(discogsSettings(), fakeFetch([[/./, { status }]]), seq())).rejects.toThrow(message);
   });
@@ -332,12 +332,12 @@ describe("shuffle: Discogs", () => {
       [/database\/search/, ok(fixture("discogs-master-search.json"))],
       [/\/masters\//, { status: 429 }],
     ]);
-    await expect(shuffle(discogsSettings(), f, seq())).rejects.toThrow("Discogs rate limit: wait a minute.");
+    await expect(shuffle(discogsSettings(), f, seq())).rejects.toThrow("Discogs is busy. Wait a minute and try again.");
   });
 
   it("reports no connection", async () => {
     await expect(shuffle(discogsSettings(), fakeFetch([[/./, "offline"]]), seq())).rejects.toThrow(
-      "No connection to api.discogs.com.",
+      "Can't reach Discogs. Check your connection and try again.",
     );
   });
 });
@@ -423,10 +423,10 @@ describe("shuffle: Europeana", () => {
   });
 
   it.each([
-    [401, "Europeana refused the key."],
-    [403, "Europeana refused the key."],
-    [429, "Europeana rate limit: wait a minute."],
-    [500, "Europeana: HTTP 500"],
+    [401, "Europeana refused the key. Check it in Settings."],
+    [403, "Europeana refused the key. Check it in Settings."],
+    [429, "Europeana is busy. Wait a minute and try again."],
+    [500, "Europeana isn't answering right now. Try again in a minute."],
   ])("reports HTTP %i", async (status, message) => {
     await expect(shuffle(europeanaSettings(), fakeFetch([[/./, { status }]]), seq())).rejects.toThrow(message);
   });
@@ -438,7 +438,7 @@ describe("shuffle: Europeana", () => {
 
   it("reports no connection", async () => {
     await expect(shuffle(europeanaSettings(), fakeFetch([[/./, "offline"]]), seq())).rejects.toThrow(
-      "No connection to api.europeana.eu.",
+      "Can't reach Europeana. Check your connection and try again.",
     );
   });
 });
@@ -548,17 +548,17 @@ describe("shuffle: Freesound", () => {
   });
 
   it.each([
-    [401, "Freesound refused the key."],
-    [403, "Freesound refused the key."],
-    [429, "Freesound rate limit: wait a minute."],
-    [500, "Freesound: HTTP 500"],
+    [401, "Freesound refused the key. Check it in Settings."],
+    [403, "Freesound refused the key. Check it in Settings."],
+    [429, "Freesound is busy. Wait a minute and try again."],
+    [500, "Freesound isn't answering right now. Try again in a minute."],
   ])("reports HTTP %i", async (status, message) => {
     await expect(shuffle(freesoundSettings(), fakeFetch([[/./, { status }]]), seq())).rejects.toThrow(message);
   });
 
   it("reports no connection", async () => {
     await expect(shuffle(freesoundSettings(), fakeFetch([[/./, "offline"]]), seq())).rejects.toThrow(
-      "No connection to freesound.org.",
+      "Can't reach Freesound. Check your connection and try again.",
     );
   });
 });
@@ -696,10 +696,10 @@ describe("shuffle: Wikimedia Commons", () => {
       /^Wikimedia Commons: Could not retrieve results\. Up to 10000 search results are supported/,
     );
     await expect(shuffle(wikimediaSettings(), fakeFetch([[/./, { status: 503 }]]), seq())).rejects.toThrow(
-      "Wikimedia Commons: HTTP 503",
+      "Wikimedia Commons isn't answering right now. Try again in a minute.",
     );
     await expect(shuffle(wikimediaSettings(), fakeFetch([[/./, "offline"]]), seq())).rejects.toThrow(
-      "No connection to commons.wikimedia.org.",
+      "Can't reach Wikimedia Commons. Check your connection and try again.",
     );
   });
 
@@ -736,9 +736,13 @@ describe("digCombined", () => {
     return s;
   }
 
-  /** Every source finds a record, except those in `none` (no match) and `broken` (HTTP 503). */
-  function world(none: string[] = [], broken: string[] = []): Fetch & { calls: Call[] } {
-    const reply = (name: string, found: Reply): Reply => (broken.includes(name) ? { status: 503 } : found);
+  /**
+   * Every source finds a record, except those in `none` (no match), `broken` (HTTP 503),
+   * `offline` (no connection) and `refused` (HTTP 401).
+   */
+  function world(none: string[] = [], broken: string[] = [], offline: string[] = [], refused: string[] = []): Fetch & { calls: Call[] } {
+    const reply = (name: string, found: Reply): Reply =>
+      broken.includes(name) ? { status: 503 } : offline.includes(name) ? "offline" : refused.includes(name) ? { status: 401 } : found;
     const archive = (url: string): Reply => {
       const crate = /collection:(\w+)/.exec(query(url))?.[1] ?? "";
       if (none.includes(crate)) return reply(crate, searchReply(0, []));
@@ -788,9 +792,9 @@ describe("digCombined", () => {
   it("names the filters when no source finds anything", async () => {
     const all = ["georgeblood", "netlabels", "europeana", "discogs", "wikimedia"];
     const dig = digCombined(settings({ decade: "1950s", genre: "Jazz", terms: "ska" }), RECORDS, world(all), seq());
-    await expect(dig).rejects.toThrow('No records match 1950s, Jazz, "ska". Searched 5 of 5 providers.');
+    await expect(dig).rejects.toThrow('No records match 1950s, Jazz, "ska". Searched 5 of 5 providers. Try different filters.');
     await expect(dig).rejects.toBeInstanceOf(NoMatchError);
-    await expect(digCombined(settings(), RECORDS, world(all), seq())).rejects.toThrow("No records found. Searched 5 of 5 providers.");
+    await expect(digCombined(settings(), RECORDS, world(all), seq())).rejects.toThrow("No records found. Searched 5 of 5 providers. Try different filters.");
   });
 
   it("says how many of the providers that could dig were searched", async () => {
@@ -798,14 +802,14 @@ describe("digCombined", () => {
     const all = ["georgeblood", "netlabels", "europeana", "wikimedia"];
     const on = RECORDS.filter((s) => s !== "discogs");
     await expect(digCombined(settings({ decade: "1960s", genre: "Jazz" }), on, world(all), seq())).rejects.toThrow(
-      "No records match 1960s, Jazz. Searched 4 of 5 providers.",
+      "No records match 1960s, Jazz. Searched 4 of 5 providers. Few open-archive recordings are from after the 1950s. Try different filters, or enable additional sources in Settings.",
     );
   });
 
   it("reports no match, naming providers that didn't answer, when the others find nothing", async () => {
     const f = world(["netlabels", "europeana", "discogs"], ["georgeblood", "wikimedia"]);
     const dig = digCombined(settings({ genre: "Jazz" }), RECORDS, f, seq());
-    await expect(dig).rejects.toThrow("No records match Jazz. Searched 5 of 5 providers; Archive 78s and Wikimedia Commons didn't answer.");
+    await expect(dig).rejects.toThrow("No records match Jazz. Searched 5 of 5 providers; Archive 78s and Wikimedia Commons didn't answer. Try different filters.");
     await expect(dig).rejects.toBeInstanceOf(NoMatchError);
   });
 
@@ -822,13 +826,51 @@ describe("digCombined", () => {
     ]);
   });
 
+  it("says the internet can't be reached when no provider could be reached", async () => {
+    const all = ["georgeblood", "netlabels", "europeana", "discogs", "wikimedia"];
+    await expect(digCombined(settings(), RECORDS, world([], [], all), seq())).rejects.toThrow(
+      "Can't reach the internet. Check your connection and press Dig! again.",
+    );
+  });
+
+  it("counts a provider that answered without a playable record, or refused the key, as answered", async () => {
+    const f = world(["netlabels", "discogs", "wikimedia"], [], [], ["europeana"]);
+    const noMp3 = fixture("archive-metadata.json");
+    noMp3.files = [];
+    const g = ((url: string, init?: { headers?: Record<string, string> }) =>
+      /\/metadata\//.test(url) ? Promise.resolve({ ok: true, status: 200, json: async () => noMp3 }) : f(url, init)) as Fetch;
+    const dig = digCombined(settings({ genre: "Jazz" }), RECORDS, g, seq());
+    await expect(dig).rejects.toThrow("No records match Jazz. Searched 5 of 5 providers; Europeana refused the key. Try different filters.");
+  });
+
+  it("tells the toast a refused key apart from a provider that didn't answer", async () => {
+    const steps: unknown[] = [];
+    // seq(0) tries Archive 78s (no match), Netlabels (503), Europeana (key refused), then Discogs.
+    const f = world(["georgeblood"], ["netlabels"], [], ["europeana"]);
+    await digCombined(settings(), RECORDS, f, seq(0), new Map(), (step) => steps.push(step));
+    expect(steps.slice(2, 4)).toEqual([
+      { source: "europeana", previous: { source: "netlabels", outcome: "error" } },
+      { source: "discogs", previous: { source: "europeana", outcome: "refused" } },
+    ]);
+  });
+
+  it("mentions the 1950s only for a decade from the 1960s on, and additional sources only when some weren't searched", async () => {
+    const all = ["georgeblood", "netlabels", "europeana", "discogs", "wikimedia"];
+    await expect(digCombined(settings({ decade: "1970s" }), RECORDS, world(all), seq())).rejects.toThrow(
+      "No records match 1970s. Searched 5 of 5 providers. Few open-archive recordings are from after the 1950s. Try different filters.",
+    );
+    await expect(digCombined(settings({ decade: "1930s" }), RECORDS.filter((s) => s !== "discogs"), world(all), seq())).rejects.toThrow(
+      "No records match 1930s. Searched 4 of 5 providers. Try different filters, or enable additional sources in Settings.",
+    );
+  });
+
   it("digs without a progress callback", async () => {
     expect((await digCombined(settings(), ["wikimedia"], world(), seq(0))).source).toBe("wikimedia");
   });
 
   it("reports the error when no provider answered", async () => {
     const f = world([], ["georgeblood"]);
-    await expect(digCombined(settings(), ["archive78"], f, seq())).rejects.toThrow("archive.org: HTTP 503");
+    await expect(digCombined(settings(), ["archive78"], f, seq())).rejects.toThrow("archive.org isn't answering right now. Try again in a minute.");
     // A failing source doesn't stop the others.
     const g = world([], ["georgeblood"]);
     expect((await digCombined(settings(), ["archive78", "wikimedia"], g, seq(0))).source).toBe("wikimedia");

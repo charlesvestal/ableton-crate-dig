@@ -3,10 +3,9 @@
 <head>
 <meta charset="UTF-8" />
 <title>Crate Dig</title>
-<link rel="preconnect" href="https://fonts.googleapis.com" />
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=DM+Serif+Display&amp;display=swap" />
 <style>
+  /* Inter and DM Serif Display (Latin, OFL; see fonts/), inlined by scripts/page-html.ts so the page needs no network for them. */
+  /*FONTS*/
   :root {
     --bg: #17140f; --panel: #1f1b15; --field: #221e18; --deep: #0d0b08;
     --line: #2c2720; --line2: #332d25;
@@ -166,6 +165,12 @@
     background: var(--field); color: var(--text); font-size: 11px; user-select: text; -webkit-user-select: text; text-overflow: ellipsis;
   }
   #detail-line.gone { color: var(--bad); font-weight: 600; }
+  /* After a dig that found nothing, the record before it stays, dimmed and labelled, so it doesn't look like a result. */
+  .stale-label {
+    position: absolute; top: 2px; right: 34px; z-index: 1; padding: 2px 7px; border-radius: 6px; background: #3a3229;
+    color: var(--text2); font-size: 10px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase;
+  }
+  #stage.stale #record-top, #stage.stale .bar { opacity: 0.4; }
 
   /* Player bar and the YouTube note */
   .bar { display: flex; align-items: center; gap: 12px; padding: 8px 12px; background: var(--bg); border-radius: 10px; flex: none; }
@@ -191,11 +196,13 @@
   .message { flex: 1; display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 10px; text-align: center; color: var(--muted); }
   .message h2 { margin: 0; font-family: var(--serif); font-weight: 400; font-size: 24px; color: var(--title); }
   .message p { margin: 0; }
-  #setup { align-items: flex-start; justify-content: flex-start; text-align: left; gap: 10px; overflow: auto; }
+  #setup { align-items: stretch; justify-content: flex-start; text-align: left; gap: 12px; overflow: auto; }
+  .setup-head { display: flex; align-items: center; gap: 12px; }
+  .setup-head .kicker { flex: 1; min-width: 0; }
   #setup .kicker { font-size: 11px; font-weight: 600; letter-spacing: 0.1em; text-transform: uppercase; color: var(--accent); }
-  #setup-steps { display: flex; flex-direction: column; gap: 10px; }
-  .setup-source { margin: 0 0 4px; font-size: 11px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
-  .guide-title { margin: 0 0 6px; font-size: 13px; font-weight: 600; color: var(--text); }
+  .setup-lines { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 6px; }
+  .setup-lines li { font-size: 13px; color: var(--text2); }
+  .setup-lines li::before { content: "·"; color: var(--accent); margin-right: 8px; }
   .steps { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 5px; counter-reset: step; }
   .steps li { display: flex; gap: 9px; align-items: baseline; color: var(--text2); font-size: 12px; line-height: 1.45; counter-increment: step; }
   .steps li::before {
@@ -224,8 +231,13 @@
   #toast.shown, .toast.shown { opacity: 1; transform: translate(-50%, 0); }
   #toast.error, .toast.error { color: var(--bad); }
   #toast { z-index: 101; }
-  /* The digging toast can carry a no-match message: it may wrap, up to the window's width. */
-  #dig-toast { white-space: normal; max-width: calc(100vw - 48px); text-align: center; line-height: 1.35; }
+  /*
+   * The digging toast can carry a no-match or error message: it may wrap, up to the
+   * window's width. That message sits over the record card (dimmed by then), clear of the
+   * filters and the History strip.
+   */
+  #dig-toast { white-space: normal; max-width: calc(100vw - 64px); text-align: center; line-height: 1.35; }
+  #dig-toast.error { bottom: auto; top: 200px; }
   .spinner {
     flex: none; width: 12px; height: 12px; border-radius: 50%; border: 2px solid var(--line2); border-top-color: var(--accent);
     animation: spin 0.8s linear infinite;
@@ -236,7 +248,11 @@
     font: 11px ui-monospace, Menlo, monospace; background: var(--bg); border: 1px solid var(--line2); border-radius: 4px;
     padding: 1px 4px; user-select: text; -webkit-user-select: text; white-space: nowrap;
   }
-  .guide .steps { margin-top: 2px; }
+  .guide .steps { margin-top: 6px; }
+  details.guide summary { cursor: pointer; font-size: 11px; color: var(--muted); width: max-content; list-style: none; border-radius: 4px; }
+  details.guide summary::-webkit-details-marker { display: none; }
+  details.guide summary:hover { color: var(--text); }
+  details.guide[open] summary { color: var(--text2); }
   #setup-settings { height: 30px; padding: 0 12px; font-size: 12px; }
 
   /* History */
@@ -361,6 +377,7 @@
   .row-actions button:hover:not(:disabled) { background: #3a3229; color: var(--text); }
   .row-actions .bookmark[aria-pressed="true"] { color: var(--accent); }
   .row-actions .row-play[aria-pressed="true"] { color: var(--accent); }
+  .row-play[aria-pressed="true"] .icon-play, .row-play:not([aria-pressed="true"]) .icon-pause { display: none; }
   .row-actions .copy-chip .chip-address { display: none; }
 
   /* Footer */
@@ -457,17 +474,20 @@
   <main class="panel">
     <div id="stage">
       <div id="empty" class="message">
-        <h2>Nothing in the crate yet</h2>
-        <p>Pick your filters and press Dig!</p>
+        <h2 id="empty-title">Nothing in the crate yet</h2>
+        <p id="empty-hint">Pick your filters and press Dig!</p>
       </div>
 
       <div id="setup" class="message hidden">
-        <span id="setup-lead" class="kicker"></span>
-        <div id="setup-steps"></div>
-        <button id="setup-settings" class="ghost">Open Settings</button>
+        <div class="setup-head">
+          <span id="setup-lead" class="kicker"></span>
+          <button id="setup-settings" class="ghost">Open Settings</button>
+        </div>
+        <ul id="setup-steps" class="setup-lines"></ul>
       </div>
 
       <div id="record" class="hidden">
+        <span id="stale-label" class="stale-label hidden">Last record</span>
         <button id="save" type="button" class="bookmark" aria-pressed="false" aria-label="Save" title="Save (S)"><svg class="bm" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h12v18l-6-4.5L6 21z"></path></svg></button>
         <div id="record-top" class="record-top">
           <div id="disc" class="disc">
@@ -571,13 +591,14 @@
       <div class="source-switch" data-source="netlabels"><label class="check"><input type="checkbox" id="source-netlabels" /> Netlabels <span class="note">archive.org, Creative Commons</span></label></div>
       <div class="source-switch" data-source="europeana">
         <label class="check"><input type="checkbox" id="source-europeana" /> Europeana <span class="note">music only</span></label>
-        <div class="source-extra">
+        <div id="europeana-key-block" class="source-extra">
           <label class="field-label" for="europeana-key">Europeana API key</label>
           <span class="settings-row">
             <input id="europeana-key" type="password" autocomplete="off" spellcheck="false" />
             <button id="europeana-key-show" class="ghost" data-show="europeana-key">Show</button>
           </span>
-          <div class="guide" id="guide-europeana-key" data-guide="europeana-key"><ol class="steps"></ol></div>
+          <span class="hint">One key for Europeana and Europeana sounds.</span>
+          <details class="guide" id="guide-europeana-key" data-guide="europeana-key"><summary>How to get a key ›</summary><ol class="steps"></ol></details>
         </div>
       </div>
       <div class="source-switch" data-source="discogs">
@@ -588,11 +609,11 @@
             <input id="discogs-token" type="password" autocomplete="off" spellcheck="false" />
             <button id="discogs-token-show" class="ghost" data-show="discogs-token">Show</button>
           </span>
-          <div class="guide" id="guide-discogs-token" data-guide="discogs-token"><ol class="steps"></ol></div>
+          <details class="guide" id="guide-discogs-token" data-guide="discogs-token"><summary>How to get a token ›</summary><ol class="steps"></ol></details>
           <label class="field-label" for="ytdlp-path">yt-dlp path</label>
           <input id="ytdlp-path" type="text" placeholder="Found automatically" spellcheck="false" />
           <span id="ytdlp-status" class="hint"></span>
-          <div class="guide" id="guide-ytdlp" data-guide="ytdlp"><ol class="steps"></ol></div>
+          <details class="guide" id="guide-ytdlp" data-guide="ytdlp"><summary>How to install yt-dlp ›</summary><ol class="steps"></ol></details>
         </div>
       </div>
       <div class="source-switch" data-source="wikimedia"><label class="check"><input type="checkbox" id="source-wikimedia" /> Wikimedia Commons <span class="note">music, public domain &amp; CC0</span></label></div>
@@ -604,7 +625,7 @@
         <label class="check"><input type="checkbox" id="source-freesound" /> Freesound <span class="note">Creative Commons sounds</span></label>
         <div class="source-extra">
           <div id="fs-loggedout" class="fs-block">
-            <span class="settings-row"><button id="fs-login" type="button" class="login-button">Log in with Freesound</button><span class="hint">Gets you the original files, not just MP3 previews.</span></span>
+            <span class="settings-row"><button id="fs-login" type="button" class="login-button">Log in with Freesound</button><span class="hint">Needed for Freesound. Logged in, you also get the original files.</span></span>
             <div id="fs-login-steps" class="fs-block hidden">
               <ol class="steps">
                 <li><span>Copy this login link and open it in your browser: <span id="fs-login-link"></span></span></li>
@@ -629,7 +650,7 @@
               <input id="freesound-key" type="password" autocomplete="off" spellcheck="false" />
               <button id="freesound-key-show" class="ghost" data-show="freesound-key">Show</button>
             </span>
-            <div class="guide" id="guide-freesound-key" data-guide="freesound-key"><ol class="steps"></ol></div>
+            <details class="guide" id="guide-freesound-key" data-guide="freesound-key"><summary>How to get a key ›</summary><ol class="steps"></ol></details>
           </div>
         </div>
       </div>
@@ -637,13 +658,7 @@
       <div class="source-switch" data-source="europeanasounds">
         <label class="check"><input type="checkbox" id="source-europeanasounds" /> Europeana sounds <span class="note">nature &amp; everyday sounds</span></label>
         <div class="source-extra">
-          <label class="field-label" for="europeana-key-sounds">Europeana API key</label>
-          <span class="settings-row">
-            <input id="europeana-key-sounds" type="password" autocomplete="off" spellcheck="false" />
-            <button id="europeana-key-sounds-show" class="ghost" data-show="europeana-key-sounds">Show</button>
-          </span>
-          <span class="hint">The same key as Europeana in Records.</span>
-          <div class="guide" id="guide-europeana-key-sounds" data-guide="europeana-key"><ol class="steps"></ol></div>
+          <span id="europeana-key-note" class="hint">Uses the Europeana API key under Records.</span>
         </div>
       </div>
     </div>

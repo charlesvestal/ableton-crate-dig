@@ -213,23 +213,32 @@ export function blockedSetup(mode: Mode, settings: Settings, ytDlpFound: boolean
 }
 
 /**
- * A short note for sources that are on and would take part in this dig but aren't set up,
- * such as "Discogs is off: add a token in Settings."; "" when there are none.
+ * A short note when some sources are on and would take part in this dig but aren't set up;
+ * "" when there are none. It names no provider: setting one up is the user's choice.
  */
 export function setupNote(settings: Settings, ytDlpFound: boolean): string {
-  const missing = MODE_SOURCES[settings.mode].filter(
+  const missing = MODE_SOURCES[settings.mode].some(
     (s) => settings.sources[s] && takesPart(s, settings) && setupSteps(s, settings, ytDlpFound).length > 0,
   );
-  if (missing.length === 0) return "";
-  if (missing.length > 1) {
-    const names = missing.map((s) => SOURCE_LABELS[s]);
-    return `${names.slice(0, -1).join(", ")} and ${names.at(-1)} are off: set them up in Settings.`;
-  }
-  const source = missing[0];
-  const name = SOURCE_LABELS[source];
-  if (source === "discogs" && settings.discogsToken.trim()) return `${name} is off: install yt-dlp (see Settings).`;
-  if (source === "freesound") return `${name} is off: log in or add a key in Settings.`;
-  return `${name} is off: add ${source === "discogs" ? "a token" : "a key"} in Settings.`;
+  return missing ? "Enable additional sources in Settings." : "";
+}
+
+/**
+ * One short line per source of `mode` that is on but needs setup, for the setup panel:
+ * "Freesound: log in or add a key". The steps themselves are in Settings.
+ */
+export function setupLines(mode: Mode, settings: Settings, ytDlpFound: boolean): string[] {
+  return MODE_SOURCES[mode]
+    .filter((s) => settings.sources[s] && setupSteps(s, settings, ytDlpFound).length > 0)
+    .map((source) => {
+      const name = SOURCE_LABELS[source];
+      if (source === "freesound") return `${name}: log in or add a key`;
+      if (source === "discogs") {
+        const token = !settings.discogsToken.trim();
+        return `${name}: ${token && !ytDlpFound ? "add a token and install yt-dlp" : token ? "add a token" : "install yt-dlp"}`;
+      }
+      return `${name}: add an API key`;
+    });
 }
 
 export { recordSource };
@@ -343,15 +352,16 @@ export function buildResult(
  * (Additional terms), "setting" a field in the Settings panel, "field" another text field
  * on the page (a record's note, the Saved filter).
  */
-export type FocusKind = "text" | "setting" | "field" | "select" | "button" | "other";
+export type FocusKind = "text" | "setting" | "field" | "select" | "slider" | "row" | "button" | "other";
 
 export type KeyAction = "cancel" | "shuffle" | "use" | "play" | "restart" | "save" | "crate";
 
 /**
- * The shortcut for a key. Escape cancels anywhere. Space shuffles unless focus is in a
- * field or on a button (a button handles Space itself). Enter in a filter's text field
- * digs when Dig! is enabled; elsewhere it uses the record when allowed, unless focus is
- * in a field, on a menu or on a button. Enter in a Settings or page field does nothing.
+ * The shortcut for a key. Escape cancels anywhere. Space digs unless focus is in a field,
+ * a menu, the player's slider or a My Crate row; on a button too, since a button keeps
+ * focus after a click. Enter in a filter's text field digs when Dig! is enabled;
+ * elsewhere it uses the record when allowed, unless focus is in a field, on a menu or on a
+ * button (Enter presses a focused button). Enter in a Settings or page field does nothing.
  * P plays or pauses, R restarts, S saves to Saved and M opens My Crate, unless focus is
  * in a field (a menu jumps to options by letter).
  */
@@ -362,7 +372,7 @@ export function keyAction(key: string, focus: FocusKind, useEnabled: boolean, di
   if (!inField && (key === "r" || key === "R")) return "restart";
   if (!inField && (key === "s" || key === "S")) return "save";
   if (!inField && (key === "m" || key === "M")) return "crate";
-  if (key === " " && focus === "other") return "shuffle";
+  if (key === " " && (focus === "other" || focus === "button")) return "shuffle";
   if (key === "Enter" && focus === "text") return digEnabled ? "shuffle" : null;
   if (key === "Enter" && useEnabled && focus === "other") return "use";
   return null;
@@ -599,6 +609,28 @@ export function usedShown(used: readonly UsedRecord[], text: string, thisProject
   return filterUsed(thisProject && current.trim() ? inProject(used, current) : used, text);
 }
 
+/** Used without the entries `shown` (the Used tab after its filter and This project): Clear clears only what it shows. */
+export function clearUsedShown(used: readonly UsedRecord[], shown: readonly UsedRecord[]): UsedRecord[] {
+  return shown.reduce<UsedRecord[]>((left, entry) => removeUsed(left, entry), [...used]);
+}
+
+/**
+ * Used's Clear button: "Clear", or "Clear this project" with This project on; once
+ * clicked, it asks with the number it will clear: "Clear 3?".
+ */
+export function clearButtonText(armed: boolean, count: number, thisProject: boolean): string {
+  if (armed) return `Clear ${count.toLocaleString("en-US")}?`;
+  return thisProject ? "Clear this project" : "Clear";
+}
+
+/** Waits for `promise` for at most `ms`; never throws. */
+export async function waitAtMost(promise: Promise<unknown> | null, ms: number): Promise<void> {
+  if (!promise) return;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  await Promise.race([promise.catch(() => undefined), new Promise((resolve) => (timer = setTimeout(resolve, ms)))]);
+  clearTimeout(timer);
+}
+
 /** What a row's ▶ does: play the audio in the list, or open the record (a YouTube video, or no audio file). */
 export function previewAction(record: DigRecord): "audio" | "open" {
   return record.source !== "discogs" && safeUrl(record.audioUrl) ? "audio" : "open";
@@ -659,7 +691,9 @@ export function digToastText(step: DigStep | null, slow: boolean): string {
     ? `Digging in ${name}…`
     : prev.outcome === "none"
       ? `Nothing in ${SOURCE_LABELS[prev.source]}, trying ${name}…`
-      : `${SOURCE_LABELS[prev.source]} didn't answer, trying ${name}…`;
+      : prev.outcome === "refused"
+        ? `${SOURCE_LABELS[prev.source]} refused the key, trying ${name}…`
+        : `${SOURCE_LABELS[prev.source]} didn't answer, trying ${name}…`;
   return slow && isArchiveSource(step.source) ? `${head} archive.org can be slow` : head;
 }
 

@@ -4,6 +4,7 @@
  * Uses Web Crypto, so it runs in the page and in Node.
  */
 
+import { networkErrorMessage, searchErrorMessage } from "../errors.js";
 import type { DigRecord, Fetch, FreesoundAuth, Settings } from "../model.js";
 
 /** Crate Dig's Freesound client ID. Public: a PKCE client has no secret. */
@@ -135,10 +136,10 @@ async function tokenRequest(body: string, fetch: Fetch, now: number, rejectedMes
   try {
     res = await fetch(FREESOUND_TOKEN_URL, { method: "POST", headers: FORM, body });
   } catch {
-    throw new FreesoundAuthError("No connection to freesound.org.", false);
+    throw new FreesoundAuthError(networkErrorMessage("Freesound"), false);
   }
   if (res.status === 400 || res.status === 401) throw new FreesoundAuthError(rejectedMessage, true);
-  if (!res.ok) throw new FreesoundAuthError(`Freesound: HTTP ${res.status}`, false);
+  if (!res.ok) throw new FreesoundAuthError(searchErrorMessage("Freesound", res.status), false);
   const tokens = parseTokenResponse(await res.json().catch(() => null), now, previousRefresh);
   if (!tokens) throw new FreesoundAuthError("Freesound sent no token.", false);
   return tokens;

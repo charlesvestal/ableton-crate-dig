@@ -43,7 +43,6 @@ import {
 } from "../sources/combined.js";
 import {
   availableSources,
-  blockedSetup,
   buildResult,
   chipLabel,
   freesoundLoginText,
@@ -95,6 +94,10 @@ import {
   isArchiveSource,
   usedShown,
   THIS_PROJECT_UNKNOWN,
+  clearUsedShown,
+  clearButtonText,
+  setupLines,
+  waitAtMost,
   type CrateTab,
   type FocusKind,
   type Guide,
@@ -171,6 +174,10 @@ const ui = {
   soundsLicense: $<HTMLSelectElement>("sounds-license"),
   shuffle: $<HTMLButtonElement>("shuffle"),
   empty: $("empty"),
+  emptyTitle: $("empty-title"),
+  emptyHint: $("empty-hint"),
+  stage: $("stage"),
+  staleLabel: $("stale-label"),
   setup: $("setup"),
   setupLead: $("setup-lead"),
   setupSteps: $("setup-steps"),
@@ -219,7 +226,8 @@ const ui = {
   settings: $("settings"),
   discogsToken: $<HTMLInputElement>("discogs-token"),
   europeanaKey: $<HTMLInputElement>("europeana-key"),
-  europeanaKeySounds: $<HTMLInputElement>("europeana-key-sounds"),
+  europeanaKeyBlock: $("europeana-key-block"),
+  europeanaKeyNote: $("europeana-key-note"),
   freesoundKey: $<HTMLInputElement>("freesound-key"),
   fsLoggedOut: $("fs-loggedout"),
   fsLogin: $<HTMLButtonElement>("fs-login"),
@@ -383,6 +391,8 @@ function setSelect(select: HTMLSelectElement, value: string): void {
 function focusKind(target: EventTarget | null): FocusKind {
   if (!(target instanceof HTMLElement)) return "other";
   if (target instanceof HTMLSelectElement) return "select";
+  if (target.getAttribute("role") === "slider") return "slider";
+  if (target.classList.contains("row")) return "row";
   const textField =
     (target instanceof HTMLInputElement && target.type !== "checkbox" && target.type !== "radio") ||
     target instanceof HTMLTextAreaElement ||
@@ -579,6 +589,11 @@ function renderSourceSwitches(): void {
       show(guide, missing.has(guide.dataset.guide as GuideId));
     }
   }
+  // One Europeana key, under Records' Europeana, for both Europeana switches.
+  const europeana = settings.sources.europeana || settings.sources.europeanasounds;
+  show(ui.europeanaKeyBlock, europeana);
+  show(ui.europeanaKeyNote, settings.sources.europeanasounds);
+  show(ui.europeanaKeyBlock.querySelector(".guide")!, europeana && !settings.europeanaKey.trim());
   renderFreesoundLogin();
 }
 
@@ -608,7 +623,6 @@ function applySettingsToUi(): void {
   setSelect(ui.soundsLicense, settings.sounds.license);
   ui.discogsToken.value = settings.discogsToken;
   ui.europeanaKey.value = settings.europeanaKey;
-  ui.europeanaKeySounds.value = settings.europeanaKey;
   ui.freesoundKey.value = settings.freesoundKey;
   ui.ytDlpPath.value = settings.ytDlpPath;
   ui.autoplay.checked = settings.autoplay;
@@ -647,30 +661,14 @@ function update(): void {
   const name = modeName(settings.mode);
 
   if (blocked) {
-    const missing = blockedSetup(settings.mode, settings, ytDlpFound, platform);
-    ui.setupLead.textContent = missing.length ? `To dig in ${name}, set up a provider` : `Every ${name} provider is off`;
-    ui.setupSteps.replaceChildren(
-      ...(missing.length === 0
-        ? [Object.assign(document.createElement("p"), { className: "guide-title", textContent: "Turn one on in Settings." })]
-        : missing.map(({ source, guides }) => {
-            const box = document.createElement("div");
-            const head = document.createElement("p");
-            head.className = "setup-source";
-            head.textContent = `${SOURCE_LABELS[source]} needs`;
-            box.append(head);
-            for (const guide of guides) {
-              const title = document.createElement("p");
-              title.className = "guide-title";
-              title.textContent = guide.title;
-              const list = document.createElement("ol");
-              list.className = "steps";
-              list.append(...guideItems(guide, "into Settings"));
-              box.append(title, list);
-            }
-            return box;
-          })),
-    );
+    const lines = setupLines(settings.mode, settings, ytDlpFound);
+    ui.setupLead.textContent = lines.length ? `To dig in ${name}, set up a provider` : `Every ${name} provider is off`;
+    const items = lines.length ? lines : ["Turn one on in Settings."];
+    ui.setupSteps.replaceChildren(...items.map((text) => Object.assign(document.createElement("li"), { textContent: text })));
   }
+  // The first dig of a new crate runs as the dialog opens: say so instead of "press Dig!".
+  ui.emptyTitle.textContent = shuffling ? "Digging up your first record…" : "Nothing in the crate yet";
+  show(ui.emptyHint, !shuffling);
   const hasRecord = !blocked && current !== null;
   show(ui.setup, blocked);
   show(ui.record, hasRecord);
@@ -867,7 +865,8 @@ function renderClearButton(button: HTMLButtonElement, armed: boolean, list: stri
  * clears. Returns whether it cleared.
  */
 function clickClear(which: "history" | "used"): boolean {
-  if ((which === "history" ? history : used).length === 0) return false;
+  const count = which === "history" ? history.length : usedShown(used, crateFilters.used, thisProjectOn(), currentProject).length;
+  if (count === 0) return false;
   if (clearArmed !== which) {
     disarmClear();
     clearArmed = which;
@@ -1023,8 +1022,12 @@ function renderCrate(): void {
   ui.thisProject.setAttribute("aria-pressed", String(thisProjectOn()));
   ui.thisProject.title = currentProject ? `Show only the records used in this project (${currentProject})` : THIS_PROJECT_UNKNOWN;
   show(ui.clearUsed, crateTab === "used");
-  ui.clearUsed.disabled = used.length === 0;
-  renderClearButton(ui.clearUsed, clearArmed === "used", "Used");
+  const clearable = crateTab === "used" ? usedShown(used, crateFilters.used, thisProjectOn(), currentProject).length : 0;
+  ui.clearUsed.disabled = clearable === 0;
+  const armedUsed = clearArmed === "used";
+  ui.clearUsed.textContent = clearButtonText(armedUsed, clearable, thisProjectOn());
+  ui.clearUsed.classList.toggle("armed", armedUsed);
+  ui.clearUsed.setAttribute("aria-label", armedUsed ? `Click again to clear ${clearable.toLocaleString("en-US")} from Used` : thisProjectOn() ? "Clear this project's records from Used" : "Clear the records shown from Used");
 
   const rows = crateRows();
   ui.copyList.disabled = rows.length === 0;
@@ -1084,7 +1087,10 @@ function crateRow(row: Row, index: number, now: number): HTMLElement {
     note.textContent = row.note || "Add note";
     note.title = row.note ? `${row.note} (click to edit)` : "Add a note";
     note.setAttribute("aria-label", row.note ? `Note: ${row.note}. Edit note` : `Add a note to ${chipLabel(record)}`);
-    note.addEventListener("click", () => editNote(metaLine, note, record, row.note ?? ""));
+    note.addEventListener("click", (event) => {
+      event.stopPropagation();
+      editNote(metaLine, note, record, row.note ?? "");
+    });
     metaLine.append(note);
   }
   text.append(title, metaLine);
@@ -1096,7 +1102,8 @@ function crateRow(row: Row, index: number, now: number): HTMLElement {
   const save = rowButton("bookmark row-save", isOn ? `Remove ${chipLabel(record)} from Saved` : `Save ${chipLabel(record)}`, BOOKMARK_ICON);
   save.setAttribute("aria-pressed", String(isOn));
   save.title = isOn ? "Remove from Saved" : "Save";
-  save.addEventListener("click", () => {
+  save.addEventListener("click", (event) => {
+    event.stopPropagation();
     const next = toggleSaved(saved, record, Date.now());
     if (next.result === "full") return showToast(SAVED_FULL, false);
     saved = next.saved;
@@ -1111,15 +1118,20 @@ function crateRow(row: Row, index: number, now: number): HTMLElement {
   }
   const playing = previewKey === key;
   const opens = previewAction(record) === "open";
-  const play = rowButton("row-play", "", playing ? PAUSE_ICON : PLAY_ICON);
+  // Both icons are always there; aria-pressed picks one (CSS), so a click never replaces what was clicked.
+  const play = rowButton("row-play", "", PLAY_ICON.replace("<svg ", '<svg class="icon-play" ') + PAUSE_ICON.replace("<svg ", '<svg class="icon-pause" '));
   play.dataset.key = key;
   setPlayLabel(play, record, playing, opens);
-  play.addEventListener("click", () => previewRow(record));
+  play.addEventListener("click", (event) => {
+    event.stopPropagation();
+    previewRow(record);
+  });
   actions.append(play);
   if (crateTab === "saved") {
     const remove = rowButton("row-remove", `Remove ${chipLabel(record)} from Saved`, "×");
     remove.title = "Remove from Saved";
-    remove.addEventListener("click", () => {
+    remove.addEventListener("click", (event) => {
+      event.stopPropagation();
       saved = removeSaved(saved, record);
       update();
     });
@@ -1128,7 +1140,8 @@ function crateRow(row: Row, index: number, now: number): HTMLElement {
     const entry = row.used;
     const remove = rowButton("row-remove", `Remove ${chipLabel(record)} from Used`, "×");
     remove.title = "Remove from Used";
-    remove.addEventListener("click", () => {
+    remove.addEventListener("click", (event) => {
+      event.stopPropagation();
       used = removeUsed(used, entry);
       usedChanged = true;
       update();
@@ -1138,7 +1151,9 @@ function crateRow(row: Row, index: number, now: number): HTMLElement {
 
   el.append(thumb(record), text, actions);
   el.addEventListener("click", (event) => {
-    if (event.target instanceof Element && event.target.closest("button, input")) return;
+    // The path is taken when the click was dispatched, so it still holds a button whose
+    // icon changed under the pointer; event.target may be detached by now.
+    if (event.composedPath().some((node) => node instanceof HTMLButtonElement || node instanceof HTMLInputElement)) return;
     openRow(record);
   });
   el.addEventListener("focus", () => setActive(index, false));
@@ -1160,7 +1175,6 @@ function renderPreviewButtons(): void {
     const on = playing && button.dataset.key === previewKey;
     const row = rows[Number(button.closest<HTMLElement>(".row")?.dataset.index)];
     if (!row) continue;
-    button.innerHTML = on ? PAUSE_ICON : PLAY_ICON;
     setPlayLabel(button, row.record, on, previewAction(row.record) === "open");
   }
 }
@@ -1246,6 +1260,7 @@ function toggleCrate(open = !crateOpen()): void {
     crateScroll[crateTab] = ui.crateList.scrollTop;
     stopPreview();
     disarmClear();
+    blurWithin(ui.mycrate);
     show(ui.mycrate, false);
   }
   setBehind(open);
@@ -1255,7 +1270,18 @@ function toggleCrate(open = !crateOpen()): void {
     const rows = ui.crateRows.querySelectorAll<HTMLElement>(".row");
     if (activeRow >= 0 && rows[activeRow]) focusRow(activeRow);
     else ui.tabs[crateTab].focus();
-  } else if (!returnToCrate) ui.crateButton.focus();
+  } else if (!returnToCrate) blurButton(ui.crateButton);
+}
+
+/** Takes focus off an element inside `box` (which is closing), so it goes back to the page. */
+function blurWithin(box: HTMLElement): void {
+  const active = document.activeElement;
+  if (active instanceof HTMLElement && box.contains(active)) active.blur();
+}
+
+/** Takes focus off `button` if it has it: Space, Enter and M then work on the dig view, not the button. */
+function blurButton(button: HTMLElement): void {
+  if (document.activeElement === button) button.blur();
 }
 
 /** While Settings or My Crate covers the dig view, the mode switch and what is behind don't work. */
@@ -1271,7 +1297,6 @@ function openRow(record: DigRecord, autoplay = settings.autoplay): void {
   returnToCrate = true;
   showRecord(record, autoplay);
   update();
-  ui.back.focus();
 }
 
 /** ▶ on a row: plays or pauses its audio in the list, one at a time. A Discogs row (YouTube) opens instead. */
@@ -1576,8 +1601,15 @@ function play(record: DigRecord, autoplay: boolean): void {
 
 // --- Actions ---
 
+/** Dims the record on show and labels it "Last record" (a dig found nothing), or puts it back. */
+function setStale(stale: boolean): void {
+  ui.stage.classList.toggle("stale", stale);
+  show(ui.staleLabel, stale);
+}
+
 function showRecord(record: DigRecord, autoplay: boolean): void {
-  if (current && sameRecord(current, record)) return;
+  if (current && sameRecord(current, record)) return setStale(false);
+  setStale(false);
   commitNote();
   stopPlayers();
   current = record;
@@ -1745,6 +1777,11 @@ async function doShuffle(): Promise<void> {
     const message = error instanceof Error ? error.message : String(error);
     setStatus([message, note, takeLoginNote()].filter(Boolean).join(" "), true);
     failDigToast(message);
+    // The record before stays on show, stopped and dimmed, so it isn't taken for a result.
+    if (current) {
+      pausePlayers();
+      setStale(true);
+    }
     if (note) notedModes.add(mode);
   } finally {
     shuffling = false;
@@ -1773,7 +1810,10 @@ function send(value: string): void {
   else if (window.chrome?.webview) window.chrome.webview.postMessage(message);
 }
 
-function close(action: "use" | "cancel"): void {
+/** How long closing waits for a Freesound login refresh that is running, so its new tokens are sent. */
+const CLOSE_WAIT_MS = 3000;
+
+async function close(action: "use" | "cancel"): Promise<void> {
   if (closed) return;
   if (action === "use" && ui.use.disabled) return;
   commitNote();
@@ -1781,6 +1821,8 @@ function close(action: "use" | "cancel"): void {
   stopPlayers();
   // If /state never loaded, send nothing: the extension then keeps what it has.
   if (!loaded) return send("");
+  // A refresh may have swapped the tokens at Freesound already: wait for them, briefly.
+  await waitAtMost(refreshing, CLOSE_WAIT_MS);
   const result: DialogResult = buildResult(action, settings, history, action === "use" ? current : null, saved, usedChanged ? used : undefined);
   send(JSON.stringify(result));
 }
@@ -1821,7 +1863,7 @@ function firstSettingsField(): HTMLElement {
   for (const source of MODE_SOURCES[settings.mode]) {
     if (!settings.sources[source]) continue;
     const missing = setupSteps(source, settings, ytDlpFound, platform).map((g) => g.id);
-    if (missing.includes("europeana-key")) return source === "europeanasounds" ? ui.europeanaKeySounds : ui.europeanaKey;
+    if (missing.includes("europeana-key")) return ui.europeanaKey;
     if (missing.includes("freesound-login")) return pendingLogin ? ui.fsCode : ui.fsLogin;
     if (missing.includes("discogs-token")) return ui.discogsToken;
     if (missing.includes("ytdlp")) return ui.ytDlpPath;
@@ -1838,7 +1880,10 @@ function toggleSettings(open = !settingsOpen()): void {
   if (open) {
     renderSourceSwitches();
     firstSettingsField().focus();
-  } else ui.settingsButton.focus();
+  } else {
+    blurWithin(ui.settings);
+    blurButton(ui.settingsButton);
+  }
 }
 
 // --- Events ---
@@ -1884,10 +1929,12 @@ function wire(): void {
   });
   ui.clearUsed.addEventListener("click", () => {
     if (!clickClear("used")) return;
-    used = [];
+    // Only what the tab shows: with This project on, other projects' records stay.
+    const shown = usedShown(used, crateFilters.used, thisProjectOn(), currentProject);
+    used = clearUsedShown(used, shown);
     usedChanged = true;
     update();
-    showToast("Used cleared. History and Saved are kept.", true);
+    showToast(`Cleared ${shown.length.toLocaleString("en-US")} from Used. History and Saved are kept.`, true);
   });
   wireStripBar();
   // A mouse wheel scrolls up and down; turn that into sideways scrolling for the strip.
@@ -1914,6 +1961,7 @@ function wire(): void {
   });
   ui.crateFilter.addEventListener("input", () => {
     crateFilters[crateTab] = ui.crateFilter.value;
+    disarmClear();
     activeRow = -1;
     renderCrate();
     ui.crateList.scrollTop = 0;
@@ -1922,6 +1970,7 @@ function wire(): void {
   ui.thisProject.addEventListener("click", () => {
     if (!currentProject) return;
     settings.usedThisProject = !settings.usedThisProject;
+    disarmClear();
     activeRow = -1;
     stopPreview();
     renderCrate();
@@ -1943,13 +1992,22 @@ function wire(): void {
       ui.note.blur();
     }
   });
+  // A mouse click leaves focus on the button it pressed (Back, My Crate, the bookmark…),
+  // where Space and Enter would press it again: take it off, so the keys work on the dig
+  // view. A keyboard press (detail 0) keeps focus, and its focus ring.
+  document.addEventListener("click", (event) => {
+    if (event.detail === 0) return;
+    const button = event.composedPath().find((node): node is HTMLButtonElement => node instanceof HTMLButtonElement);
+    if (!button || ui.settings.contains(button) || ui.mycrate.contains(button)) return;
+    blurButton(button);
+  });
   // Copy chips (setup steps, Settings guides, the record's page) copy their address.
   document.addEventListener("click", (event) => {
     const chip = event.target instanceof Element ? event.target.closest<HTMLElement>(".copy-chip") : null;
     if (chip?.dataset.url) void copyAddress(chip.dataset.url, chip);
   });
-  ui.cancel.addEventListener("click", () => close("cancel"));
-  ui.use.addEventListener("click", () => close("use"));
+  ui.cancel.addEventListener("click", () => void close("cancel"));
+  ui.use.addEventListener("click", () => void close("use"));
   wirePlayer();
 
   ui.settingsButton.addEventListener("click", () => toggleSettings());
@@ -1962,14 +2020,7 @@ function wire(): void {
       settingsChanged();
     });
   onKey(ui.discogsToken, (v) => (settings.discogsToken = v));
-  onKey(ui.europeanaKey, (v) => {
-    settings.europeanaKey = v;
-    ui.europeanaKeySounds.value = ui.europeanaKey.value;
-  });
-  onKey(ui.europeanaKeySounds, (v) => {
-    settings.europeanaKey = v;
-    ui.europeanaKey.value = ui.europeanaKeySounds.value;
-  });
+  onKey(ui.europeanaKey, (v) => (settings.europeanaKey = v));
   onKey(ui.freesoundKey, (v) => (settings.freesoundKey = v));
   ui.fsLogin.addEventListener("click", () => void startLogin());
   ui.fsCodeSubmit.addEventListener("click", () => void submitLogin());
@@ -2009,13 +2060,13 @@ function wire(): void {
       // Escape in the Freesound login steps goes back to the button, and Settings stays open.
       if (settingsOpen() && pendingLogin) cancelLogin();
       else if (settingsOpen()) toggleSettings(false);
-      else close("cancel");
+      else void close("cancel");
     } else if (action === "shuffle") void doShuffle();
     else if (action === "play") togglePlay();
     else if (action === "restart") restart();
     else if (action === "save") toggleSave();
     else if (action === "crate") toggleCrate(true);
-    else close("use");
+    else void close("use");
   });
 }
 

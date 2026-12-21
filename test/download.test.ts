@@ -1,5 +1,19 @@
+import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { audioExtension, downloadRecord, downloadRecordInfo, downloadSource, fileBaseName, parseDuration, type DownloadDeps } from "../src/download.js";
+import {
+  audioExtension,
+  downloadRecord,
+  downloadRecordInfo,
+  downloadSource,
+  fileBaseName,
+  parseDuration,
+  realDownloadDeps,
+  removeDownload,
+  wavCodecArgs,
+  type DownloadDeps,
+} from "../src/download.js";
 import type { DigRecord } from "../src/model.js";
 import type { Run } from "../src/ytdlp.js";
 
@@ -67,8 +81,12 @@ function fakeDeps(overrides: Partial<DownloadDeps> = {}) {
       headers.push(init?.headers);
       return { ok: true, status: 200, arrayBuffer: async () => new Uint8Array([1, 2, 3]).buffer };
     },
-    writeFile: async (path, data) => void writes.push({ path, data }),
+    save: async (path, res) => void writes.push({ path, data: Buffer.from(await res.arrayBuffer()) }),
     mkdir: async (path) => void dirs.push(path),
+    // Each download gets a new folder in the real deps; these fakes use the parent itself,
+    // so paths stay short. The "one folder per download" tests check the real thing.
+    makeFolder: async (parent) => parent,
+    removeFolder: async () => undefined,
     ytDlp: null,
     ...overrides,
   };
@@ -90,7 +108,7 @@ describe("downloadRecord", () => {
     const { deps, writes } = fakeDeps({
       fetch: async () => ({ ok: false, status: 404, arrayBuffer: async () => new ArrayBuffer(0) }),
     });
-    await expect(downloadRecord(archive, "/tmp/cd", deps)).rejects.toThrow("archive.org: HTTP 404");
+    await expect(downloadRecord(archive, "/tmp/cd", deps)).rejects.toThrow("archive.org doesn't have this file any more. Dig another record.");
     expect(writes).toEqual([]);
   });
   it("fails for an archive record without an audio URL", async () => {
@@ -146,8 +164,8 @@ describe("downloadRecord", () => {
   });
   it("names the source in HTTP errors", async () => {
     const { deps } = fakeDeps({ fetch: async () => ({ ok: false, status: 403, arrayBuffer: async () => new ArrayBuffer(0) }) });
-    await expect(downloadRecord({ ...archive, source: "europeana" }, "/tmp/cd", deps)).rejects.toThrow("Europeana: HTTP 403");
-    await expect(downloadRecord({ ...archive, source: "freesound" }, "/tmp/cd", deps)).rejects.toThrow("Freesound: HTTP 403");
+    await expect(downloadRecord({ ...archive, source: "europeana" }, "/tmp/cd", deps)).rejects.toThrow("Europeana won't let Crate Dig download this file. Dig another record.");
+    await expect(downloadRecord({ ...archive, source: "freesound" }, "/tmp/cd", deps)).rejects.toThrow("Freesound won't let Crate Dig download this file. Dig another record.");
   });
   it("refuses a web page instead of audio", async () => {
     const { deps, writes } = fakeDeps({
@@ -160,7 +178,7 @@ describe("downloadRecord", () => {
   });
   it("names Wikimedia Commons in HTTP errors", async () => {
     const { deps } = fakeDeps({ fetch: async () => ({ ok: false, status: 404, arrayBuffer: async () => new ArrayBuffer(0) }) });
-    await expect(downloadRecord({ ...archive, source: "wikimedia" }, "/tmp/cd", deps)).rejects.toThrow("Wikimedia Commons: HTTP 404");
+    await expect(downloadRecord({ ...archive, source: "wikimedia" }, "/tmp/cd", deps)).rejects.toThrow("Wikimedia Commons doesn't have this file any more. Dig another record.");
   });
   it("keeps a Wikimedia Ogg file as .ogg (Live opens Ogg Vorbis) and an M4A as .m4a", async () => {
     const { deps } = fakeDeps({
@@ -376,6 +394,7 @@ describe("downloadRecordInfo", () => {
       path: "/tmp/cd/Bessie Smith - St. Louis Blues.wav",
       seconds: 7.5,
       tagged: false,
+      folder: "/tmp/cd",
     });
     expect(calls).toHaveLength(2);
   });
@@ -387,6 +406,7 @@ describe("downloadRecordInfo", () => {
       path: "/tmp/cd/Bessie Smith - St. Louis Blues.wav",
       seconds: 4,
       tagged: false,
+      folder: "/tmp/cd",
     });
     expect(calls).toEqual([{ cmd: "/ff", args: ["-hide_banner", "-i", "/tmp/cd/Bessie Smith - St. Louis Blues.wav"] }]);
   });
@@ -397,6 +417,7 @@ describe("downloadRecordInfo", () => {
       path: "/tmp/cd/Bessie Smith - St. Louis Blues.mp3",
       seconds: 180,
       tagged: false,
+      folder: "/tmp/cd",
     });
     expect(calls).toHaveLength(1);
   });
@@ -408,6 +429,7 @@ describe("downloadRecordInfo", () => {
       path: "/tmp/cd/Bessie Smith - St. Louis Blues.wav",
       seconds: 12,
       tagged: false,
+      folder: "/tmp/cd",
     });
     expect(calls.at(-1)!.args).toEqual(["-hide_banner", "-i", "/tmp/cd/Bessie Smith - St. Louis Blues.wav"]);
   });
@@ -418,6 +440,7 @@ describe("downloadRecordInfo", () => {
       path: "/tmp/cd/Bessie Smith - St. Louis Blues.mp3",
       seconds: null,
       tagged: false,
+      folder: "/tmp/cd",
     });
     expect(calls).toEqual([]);
   });
@@ -634,6 +657,176 @@ describe("Freesound original files", () => {
       freesoundToken: "acc",
       fetch: async () => ({ ok: false, status: 500, arrayBuffer: async () => new ArrayBuffer(0) }),
     });
-    await expect(downloadRecord(sound, "/tmp/cd", deps)).rejects.toThrow("Freesound: HTTP 500");
+    await expect(downloadRecord(sound, "/tmp/cd", deps)).rejects.toThrow("Freesound isn't answering right now. Try again in a minute.");
+  });
+});
+
+describe("one folder per download", () => {
+  const base = { ...archive, artist: "Unknown Artist", title: "Untitled" };
+  const one: DigRecord = { ...base, id: "one", audioUrl: "https://archive.org/download/one/a.mp3" };
+  const two: DigRecord = { ...base, id: "two", audioUrl: "https://archive.org/download/two/a.mp3" };
+  const body = (text: string) => new Response(text, { headers: { "content-type": "audio/mpeg" } });
+
+  it("gives two records with the same file name different files, each streamed to disk", async () => {
+    const parent = await mkdtemp(join(tmpdir(), "crate-dig-test-"));
+    try {
+      const deps: DownloadDeps = { ...realDownloadDeps(null), tag: false, fetch: async (url) => body(url.includes("/one/") ? "first" : "second") };
+      expect(fileBaseName(one)).toBe(fileBaseName(two));
+      const a = await downloadRecordInfo(one, parent, deps);
+      const b = await downloadRecordInfo(two, parent, deps);
+      expect(a.path).not.toBe(b.path);
+      expect(a.folder).not.toBe(b.folder);
+      expect(dirname(a.path)).toBe(a.folder);
+      expect(dirname(a.folder)).toBe(parent);
+      expect(await readFile(a.path, "utf8")).toBe("first");
+      expect(await readFile(b.path, "utf8")).toBe("second");
+      await removeDownload(a.folder);
+      await removeDownload(b.folder);
+      expect(await readdir(parent)).toEqual([]);
+    } finally {
+      await rm(parent, { recursive: true, force: true });
+    }
+  });
+
+  it("removes the folder when the download fails", async () => {
+    const parent = await mkdtemp(join(tmpdir(), "crate-dig-test-"));
+    try {
+      const deps: DownloadDeps = { ...realDownloadDeps(null), tag: false, fetch: async () => new Response("", { status: 503 }) };
+      await expect(downloadRecordInfo(one, parent, deps)).rejects.toThrow("archive.org isn't answering right now. Try again in a minute.");
+      expect(await readdir(parent)).toEqual([]);
+    } finally {
+      await rm(parent, { recursive: true, force: true });
+    }
+  });
+
+  it("stops a download that stalls, and removes the part it wrote", async () => {
+    const parent = await mkdtemp(join(tmpdir(), "crate-dig-test-"));
+    try {
+      const stalled = new ReadableStream<Uint8Array>({ start: (c) => c.enqueue(new Uint8Array([1, 2, 3])) });
+      const deps: DownloadDeps = { ...realDownloadDeps(null), tag: false, stallMs: 100, fetch: async () => new Response(stalled) };
+      await expect(downloadRecordInfo(one, parent, deps)).rejects.toThrow("archive.org stopped sending the file. Try again in a minute.");
+      expect(await readdir(parent)).toEqual([]);
+    } finally {
+      await rm(parent, { recursive: true, force: true });
+    }
+  });
+
+  it("never fails when the folder can't be removed", async () => {
+    await expect(removeDownload("/nonexistent/crate-dig/x", { removeFolder: async () => Promise.reject(new Error("busy")) })).resolves.toBeUndefined();
+  });
+
+  it("passes yt-dlp its own folder for each record", async () => {
+    const folders: string[] = [];
+    let n = 0;
+    const run: Run = async (_cmd, args) => {
+      const out = args[args.indexOf("-o") + 1];
+      folders.push(out);
+      return { ok: true, stdout: out.replace("%(ext)s", "m4a") + "\n", stderr: "", error: "" };
+    };
+    const { deps } = fakeDeps({ ytDlp: "/bin/yt-dlp", run, makeFolder: async (parent) => `${parent}/rec-${++n}` });
+    const a = await downloadRecordInfo(discogs, "/tmp/cd", deps);
+    const b = await downloadRecordInfo({ ...discogs, id: "2", youtubeId: "other" }, "/tmp/cd", deps);
+    expect(folders).toEqual(["/tmp/cd/rec-1/Bessie Smith - St. Louis Blues.%(ext)s", "/tmp/cd/rec-2/Bessie Smith - St. Louis Blues.%(ext)s"]);
+    expect([a.folder, b.folder]).toEqual(["/tmp/cd/rec-1", "/tmp/cd/rec-2"]);
+  });
+});
+
+describe("cancelling a download", () => {
+  it("stops before fetching when the signal has fired", async () => {
+    const controller = new AbortController();
+    controller.abort();
+    const { deps, fetched } = fakeDeps({ signal: controller.signal });
+    await expect(downloadRecordInfo(archive, "/tmp/cd", deps)).rejects.toMatchObject({ name: "AbortError" });
+    expect(fetched).toEqual([]);
+  });
+
+  it("passes the signal to fetch, stops after it fires, runs no ffmpeg and removes the folder", async () => {
+    const controller = new AbortController();
+    const removed: string[] = [];
+    const runs: string[][] = [];
+    const signals: (AbortSignal | undefined)[] = [];
+    const { deps } = fakeDeps({
+      signal: controller.signal,
+      ffmpeg: "/ff",
+      run: async (_cmd, args) => (runs.push(args), { ok: true, stdout: "", stderr: "", error: "" }),
+      makeFolder: async () => "/tmp/cd/rec-1",
+      removeFolder: async (path) => void removed.push(path),
+      fetch: async (_url, init) => {
+        signals.push(init?.signal);
+        controller.abort();
+        return { ok: true, status: 200, arrayBuffer: async () => new ArrayBuffer(1) };
+      },
+    });
+    await expect(downloadRecordInfo(archive, "/tmp/cd", deps)).rejects.toMatchObject({ name: "AbortError" });
+    expect(signals).toHaveLength(1);
+    expect(signals[0]!.aborted).toBe(true);
+    expect(runs).toEqual([]);
+    expect(removed).toEqual(["/tmp/cd/rec-1"]);
+  });
+
+  it("passes the signal to every ffmpeg run, and stops between steps", async () => {
+    const controller = new AbortController();
+    const signals: (AbortSignal | undefined)[] = [];
+    const { deps } = fakeDeps({
+      signal: controller.signal,
+      ffmpeg: "/ff",
+      run: async (_cmd, _args, _timeout, signal) => {
+        signals.push(signal);
+        controller.abort(); // Cancel pressed while ffmpeg reads the duration
+        return { ok: false, stdout: "", stderr: "  Duration: 00:00:02.00, start: 0\n", error: "aborted", aborted: true };
+      },
+    });
+    await expect(downloadRecordInfo(archive, "/tmp/cd", deps)).rejects.toMatchObject({ name: "AbortError" });
+    expect(signals).toEqual([controller.signal]);
+  });
+});
+
+describe("high-resolution files", () => {
+  const stream = (line: string) => `Input #0, flac, from 'x':\n  Duration: 00:00:05.00, start: 0.000000, bitrate: 2000 kb/s\n  Stream #0:0: Audio: ${line}\n`;
+  it("keeps 16-bit and lossy files at ffmpeg's 16-bit default", () => {
+    expect(wavCodecArgs(stream("flac, 44100 Hz, stereo, s16"))).toEqual([]);
+    expect(wavCodecArgs(stream("mp3 (mp3float), 44100 Hz, stereo, fltp, 128 kb/s"))).toEqual([]);
+    expect(wavCodecArgs(stream("aac (LC) (mp4a / 0x6134706D), 44100 Hz, stereo, fltp, 128 kb/s"))).toEqual([]);
+    expect(wavCodecArgs(stream("vorbis, 44100 Hz, stereo, fltp, 112 kb/s"))).toEqual([]);
+    expect(wavCodecArgs(stream("opus, 48000 Hz, stereo, fltp"))).toEqual([]);
+    expect(wavCodecArgs("")).toEqual([]);
+  });
+  it("writes 24-bit WAV for files of more than 16 bits", () => {
+    expect(wavCodecArgs(stream("flac, 96000 Hz, stereo, s32 (24 bit)"))).toEqual(["-c:a", "pcm_s24le"]);
+    expect(wavCodecArgs(stream("alac (alac / 0x63616C61), 48000 Hz, stereo, s32p (24 bit), 2304 kb/s"))).toEqual(["-c:a", "pcm_s24le"]);
+    expect(wavCodecArgs(stream("pcm_s24be, 48000 Hz, 2 channels, s32 (24 bit), 2304 kb/s"))).toEqual(["-c:a", "pcm_s24le"]);
+    expect(wavCodecArgs(stream("pcm_s32le, 48000 Hz, 2 channels, s32, 3072 kb/s"))).toEqual(["-c:a", "pcm_s24le"]);
+  });
+  it("writes 32-bit float WAV for floating-point files", () => {
+    expect(wavCodecArgs(stream("pcm_f32le ([3][0][0][0] / 0x0003), 48000 Hz, 2 channels, flt, 3072 kb/s"))).toEqual(["-c:a", "pcm_f32le"]);
+    expect(wavCodecArgs(stream("pcm_f64be, 48000 Hz, 2 channels, dbl, 6144 kb/s"))).toEqual(["-c:a", "pcm_f32le"]);
+  });
+  it("converts a 24-bit FLAC original to a 24-bit WAV", async () => {
+    const calls: string[][] = [];
+    const run: Run = async (_cmd, args) => {
+      calls.push(args);
+      return args.includes("-hide_banner") ? { ok: false, stdout: "", stderr: stream("flac, 96000 Hz, stereo, s32 (24 bit)"), error: "exit 1" } : { ok: true, stdout: "", stderr: "", error: "" };
+    };
+    const flac: DigRecord = { ...archive, source: "freesound", audioUrl: "https://cdn.freesound.org/x.flac" };
+    const { deps } = fakeDeps({ ffmpeg: "/ff", run });
+    await expect(downloadRecord(flac, "/tmp/cd", deps)).resolves.toBe("/tmp/cd/Bessie Smith - St. Louis Blues.wav");
+    expect(calls.at(-1)).toEqual(["-y", "-loglevel", "error", "-i", "/tmp/cd/Bessie Smith - St. Louis Blues.flac", "-c:a", "pcm_s24le", "/tmp/cd/Bessie Smith - St. Louis Blues.wav"]);
+  });
+});
+
+describe("download errors in plain words", () => {
+  const failing = (status: number) => fakeDeps({ fetch: async () => ({ ok: false, status, arrayBuffer: async () => new ArrayBuffer(0) }) }).deps;
+  it("says a server error is a server that isn't answering", async () => {
+    await expect(downloadRecord(archive, "/tmp/cd", failing(502))).rejects.toThrow("archive.org isn't answering right now. Try again in a minute.");
+  });
+  it("says a file that is gone is gone", async () => {
+    await expect(downloadRecord({ ...archive, source: "wikimedia" }, "/tmp/cd", failing(404))).rejects.toThrow("Wikimedia Commons doesn't have this file any more. Dig another record.");
+  });
+  it("says a refused download was refused", async () => {
+    await expect(downloadRecord({ ...archive, source: "europeana" }, "/tmp/cd", failing(403))).rejects.toThrow("Europeana won't let Crate Dig download this file. Dig another record.");
+  });
+  it("says a network failure is a connection problem", async () => {
+    const { deps } = fakeDeps({ fetch: async () => Promise.reject(new TypeError("fetch failed")) });
+    await expect(downloadRecord(archive, "/tmp/cd", deps)).rejects.toThrow("Can't reach archive.org. Check your connection and try again.");
   });
 });

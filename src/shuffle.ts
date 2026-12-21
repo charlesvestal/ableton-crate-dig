@@ -11,6 +11,7 @@ import { europeanaSearchUrl, parseEuropeanaItem, parseEuropeanaSearch } from "./
 import { archiveCrate } from "./sources/filters.js";
 import { freesoundSearchUrl, parseFreesoundSearch, parseFreesoundSound } from "./sources/freesound.js";
 import { bearerHeaders, LOGGED_OUT } from "./sources/freesound-auth.js";
+import { networkErrorMessage, OFFLINE_MESSAGE, searchErrorMessage, serverDownMessage } from "./errors.js";
 import { parseWikimediaFile, parseWikimediaSearch, WIKIMEDIA_HEADERS, wikimediaSearchUrl } from "./sources/wikimedia.js";
 
 type Random = () => number;
@@ -26,6 +27,21 @@ export class NoMatchError extends Error {
   constructor(message = "No records match these filters.") {
     super(message);
     this.name = "NoMatchError";
+  }
+}
+
+/**
+ * A source failed. `kind` says how: "network" (no connection), "server" (a server error or
+ * a reply that makes no sense) or "refused" (the key, token or login). Any other error
+ * from a source means it answered (an error in its reply, nothing playable).
+ */
+export class SourceError extends Error {
+  constructor(
+    message: string,
+    readonly kind: "network" | "server" | "refused",
+  ) {
+    super(message);
+    this.name = "SourceError";
   }
 }
 
@@ -120,11 +136,12 @@ export interface CombinedDig extends Dig {
  */
 /**
  * A provider a crate dig is about to search. `previous` is the one it searched before and
- * why it moved on: "none" (no match) or "error" (it didn't answer).
+ * why it moved on: "none" (no match, or nothing playable), "error" (it didn't answer:
+ * no connection or a server error) or "refused" (it refused the key, token or login).
  */
 export interface DigStep {
   source: CrateSource;
-  previous?: { source: CrateSource; outcome: "none" | "error" };
+  previous?: { source: CrateSource; outcome: "none" | "error" | "refused" };
 }
 
 export async function digCombined(
@@ -143,7 +160,10 @@ export async function digCombined(
   while (left.length) order.push(...left.splice(randomIndex(left.length, random), 1));
 
   let failure: Error | null = null;
+  let noMatch = 0;
   const silent: CrateSource[] = [];
+  const refused: CrateSource[] = [];
+  let offline = 0;
   let previous: DigStep["previous"];
   for (const source of order) {
     onProgress?.(previous ? { source, previous } : { source });
@@ -155,31 +175,45 @@ export async function digCombined(
       return { ...dig, source };
     } catch (error) {
       if (error instanceof NoMatchError) {
+        noMatch++;
         previous = { source, outcome: "none" };
         continue;
       }
-      previous = { source, outcome: "error" };
       failure ??= error instanceof Error ? error : new Error(String(error));
-      silent.push(source);
+      const kind = error instanceof SourceError ? error.kind : null;
+      if (kind === "network") offline++;
+      if (kind === "network" || kind === "server") silent.push(source);
+      if (kind === "refused") refused.push(source);
+      previous = { source, outcome: kind === "refused" ? "refused" : kind ? "error" : "none" };
     }
   }
-  // Nobody answered: the error says more than "no match" would.
-  if (failure && silent.length === order.length) throw failure;
-  throw new NoMatchError(noMatchMessage(settings, eligible.length, silent));
+  // No provider could be reached: most likely the computer is offline.
+  if (offline === order.length) throw new Error(OFFLINE_MESSAGE);
+  // Every provider failed: the first error says more than "no match" would.
+  if (failure && noMatch === 0) throw failure;
+  throw new NoMatchError(noMatchMessage(settings, eligible.length, silent, refused));
 }
 
 /**
  * "No records match 1960s, Jazz. Searched 4 of 5 providers." The count is of providers that
- * could dig with these filters, so switched-off or unset providers show as unsearched.
+ * could dig with these filters, so switched-off or unset providers show as unsearched. It
+ * names providers that didn't answer or refused their key, and ends with what to try.
  */
-function noMatchMessage(settings: Settings, searched: number, silent: readonly CrateSource[]): string {
+function noMatchMessage(settings: Settings, searched: number, silent: readonly CrateSource[], refused: readonly CrateSource[]): string {
   const noun = MODE_NAMES[settings.mode].noun;
   const set = setFilterLabels(settings);
   const possible = MODE_SOURCES[settings.mode].filter((s) => takesPart(s, settings)).length;
   const head = set.length ? `No ${noun} match ${set.join(", ")}.` : `No ${noun} found.`;
-  const names = silent.map((s) => SOURCE_LABELS[s]);
-  const quiet = names.length ? `; ${[names.slice(0, -1).join(", "), names.at(-1)].filter(Boolean).join(" and ")} didn't answer` : "";
-  return `${head} Searched ${searched} of ${possible} providers${quiet}.`;
+  const and = (sources: readonly CrateSource[]) => {
+    const names = sources.map((s) => SOURCE_LABELS[s]);
+    return [names.slice(0, -1).join(", "), names.at(-1)].filter(Boolean).join(" and ");
+  };
+  const quiet = silent.length ? `; ${and(silent)} didn't answer` : "";
+  const keys = refused.length ? `; ${and(refused)} refused the key` : "";
+  const decade = settings.mode === "records" ? Number.parseInt(settings.records.decade, 10) : Number.NaN;
+  const late = decade >= 1960 ? " Few open-archive recordings are from after the 1950s." : "";
+  const next = searched < possible ? "Try different filters, or enable additional sources in Settings." : "Try different filters.";
+  return `${head} Searched ${searched} of ${possible} providers${quiet}${keys}.${late} ${next}`;
 }
 
 /** Why no source can dig: none is on and set up, or none takes part with these filters (Genre Radio). */
@@ -279,7 +313,7 @@ export async function digWikimedia(filters: WikimediaFilters, fetch: Fetch, rand
     // The search sorts at random; a new request id keeps Commons' cache from answering with the last files.
     const url = wikimediaSearchUrl(filters, WIKIMEDIA_ROWS, String(Math.floor(random() * 1e9)));
     const json = await withOneRetry(() =>
-      getJson(fetch, url, WIKIMEDIA_HEADERS, "Wikimedia Commons", (status) => `Wikimedia Commons: HTTP ${status}`),
+      getJson(fetch, url, WIKIMEDIA_HEADERS, "Wikimedia Commons", httpErrorOf("Wikimedia Commons")),
     );
     const { total, files } = parseWikimediaSearch(json);
     if (total <= 0) throw new NoMatchError("No Wikimedia Commons files match these filters.");
@@ -316,31 +350,31 @@ export async function digDiscogs(filters: DiscogsFilters, token: string, fetch: 
 }
 
 /**
- * GETs JSON. Network failures become "No connection to <host>."; HTTP errors go
- * through `httpError`; an `error` string in the body becomes "<name>: <error>".
- * With `allow404`, a 404 returns undefined.
+ * GETs JSON. Network failures, HTTP errors and replies that aren't JSON become a
+ * SourceError with a message for the user (`httpError` words HTTP errors); an `error`
+ * string in the body becomes "<name>: <error>". With `allow404`, a 404 returns undefined.
  */
 async function getJson(
   fetch: Fetch,
   url: string,
   headers: Record<string, string> | undefined,
   name: string,
-  httpError: (status: number) => string,
+  httpError: (status: number) => SourceError,
   allow404 = false,
 ): Promise<unknown> {
   let res: Awaited<ReturnType<Fetch>>;
   try {
     res = await fetch(url, headers ? { headers } : undefined);
   } catch {
-    throw new Error(`No connection to ${host(url)}.`);
+    throw new SourceError(networkErrorMessage(name), "network");
   }
   if (allow404 && res.status === 404) return undefined;
-  if (!res.ok) throw new Error(httpError(res.status));
+  if (!res.ok) throw httpError(res.status);
   let json: unknown;
   try {
     json = await res.json();
   } catch {
-    throw new Error(`${name} sent a response that isn't JSON.`);
+    throw new SourceError(serverDownMessage(name), "server");
   }
   // archive.org and Europeana send an error string; MediaWiki sends { code, info }.
   const error = json && typeof json === "object" ? (json as { error?: unknown }).error : undefined;
@@ -350,34 +384,26 @@ async function getJson(
   return json;
 }
 
-function archiveError(status: number): string {
-  return `archive.org: HTTP ${status}`;
-}
-
-function discogsError(status: number): string {
-  if (status === 401) return "Discogs refused the token.";
-  if (status === 429) return "Discogs rate limit: wait a minute.";
-  return `Discogs: HTTP ${status}`;
-}
-
-/** HTTP errors for a source that needs an API key. */
-function keyedError(name: string): (status: number) => string {
+/** An HTTP error from `name`; with `what`, a 401 or 403 means it refused that. */
+function httpErrorOf(name: string, what?: "key" | "token" | "login"): (status: number) => SourceError {
   return (status) => {
-    if (status === 401 || status === 403) return `${name} refused the key.`;
-    if (status === 429) return `${name} rate limit: wait a minute.`;
-    return `${name}: HTTP ${status}`;
+    const refused = Boolean(what) && (status === 401 || status === 403);
+    return new SourceError(searchErrorMessage(name, status, what), refused ? "refused" : "server");
   };
 }
 
-/** HTTP errors for Freesound with a login. */
-function loginError(status: number): string {
-  if (status === 401 || status === 403) return `Freesound refused the login. ${LOGGED_OUT}`;
-  return keyedError("Freesound")(status);
+const archiveError = httpErrorOf("archive.org");
+const discogsError = httpErrorOf("Discogs", "token");
+
+/** HTTP errors for a source that needs an API key. */
+function keyedError(name: string): (status: number) => SourceError {
+  return httpErrorOf(name, "key");
 }
 
-/** "https://api.discogs.com/x?y" -> "api.discogs.com". No URL class, so it runs anywhere. */
-function host(url: string): string {
-  return /^[a-z]+:\/\/([^/?#:]+)/i.exec(url)?.[1] ?? url;
+/** HTTP errors for Freesound with a login. */
+function loginError(status: number): SourceError {
+  if (status === 401 || status === 403) return new SourceError(`Freesound refused the login. ${LOGGED_OUT}`, "refused");
+  return keyedError("Freesound")(status);
 }
 
 function randomIndex(length: number, random: Random): number {

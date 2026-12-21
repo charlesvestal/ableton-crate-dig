@@ -218,8 +218,9 @@ export function normalizeUsed(value: unknown): UsedRecord[] {
 }
 
 /**
- * Parses the string the dialog page returns. Empty or invalid input (including
- * "use" without a valid record) cancels with `fallbackSettings` and no history.
+ * Parses the string the dialog page returns. Empty or invalid input cancels with
+ * `fallbackSettings` and no history. "use" without a valid record cancels with the
+ * page's settings, History, Saved and Used, as a real cancel does.
  */
 export function parseDialogResult(text: string, fallbackSettings: Settings): DialogResult {
   const cancel: DialogResult = { action: "cancel", settings: fallbackSettings, history: [] };
@@ -236,9 +237,9 @@ export function parseDialogResult(text: string, fallbackSettings: Settings): Dia
     ...(Array.isArray(value.saved) ? { saved: normalizeSaved(value.saved) } : {}),
     ...(Array.isArray(value.used) ? { used: normalizeUsed(value.used) } : {}),
   };
-  if (value.action === "cancel") return { action: "cancel", settings, history, ...lists };
   if (value.action === "use" && isDigRecord(value.record)) {
     return { action: "use", record: cleanRecord(value.record), settings, history, ...lists };
   }
+  if (value.action === "cancel" || value.action === "use") return { action: "cancel", settings, history, ...lists };
   return cancel;
 }

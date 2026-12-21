@@ -26,7 +26,9 @@ The dialog is an HTML page served from a local server (`src/server.ts`), because
 
 ### Crates and providers
 
-Each **Dig!** picks one of the crate's providers that are on and set up, at random with equal odds, and digs one record from it. If that provider finds nothing, the others are tried in random order. Only when none finds anything does the dialog say so, with how many providers were searched ("Searched 4 of 5 providers"). A provider that errors is named ("Wikimedia Commons didn't answer") unless none answered at all. While you listen, the page digs the next record for the same filters, and caches each provider's match count.
+Each **Dig!** picks one of the crate's providers that are on and set up, at random with equal odds, and digs one record from it. If that provider finds nothing, the others are tried in random order. Only when none finds anything does the dialog say so, with how many providers were searched ("Searched 4 of 5 providers") and what to try next. A provider with a network or server error is named ("Wikimedia Commons didn't answer"), and one that refused its key says so; one that answered without a playable record counts as answered. When no provider could be reached at all, the dialog says the internet can't be reached. While you listen, the page digs the next record for the same filters, and caches each provider's match count.
+
+Error messages for HTTP and network failures, in the page and the extension, come from `src/errors.ts`.
 
 | Provider | Crate | Source |
 |---|---|---|
@@ -63,7 +65,11 @@ Freesound login is OAuth2 with PKCE as a public client (no client secret). The d
 
 ### Downloading and placing
 
-`src/download.ts` downloads into the extension's temp folder. With `ffmpeg`, recordings under 10 minutes become WAV (Live loads WAV about twice as fast), and every file is tagged with its title, artist, year, label, source page and licence. Tagging never blocks an import. Opus and WebM are always converted, because Live can't open them.
+`src/download.ts` downloads each record into a new folder of its own (`crate-dig/rec-XXXXXX` in the extension's temp folder), so two records with the same name ("Unknown Artist - Untitled") never share a file; yt-dlp also gets `--force-overwrites`. Files are streamed to disk, and a download that receives nothing for 30 seconds stops. With `ffmpeg`, recordings under 10 minutes become WAV (Live loads WAV about twice as fast), and every file is tagged with its title, artist, year, label, source page and licence. Tagging never blocks an import. Opus and WebM are always converted, because Live can't open them. A source of more than 16 bits (a 24-bit FLAC, say) becomes a 24-bit WAV, or 32-bit float for a float source; ffmpeg's description of the file gives the sample format, as it gives the duration.
+
+The record's folder is deleted after `importIntoProject` has copied the file into the project, and after an error or Cancel, with whatever is in it (the original of a converted file, a yt-dlp `.part` file). Deleting never fails an import.
+
+**Cancel** in the "Getting…" progress dialog fires its `AbortSignal`, which goes to every download `fetch` (with the stall time limit), to yt-dlp and ffmpeg (`execFile` stops them), and is checked between steps. On Cancel nothing is placed and no error shows. A Freesound login refresh before the download isn't cancelled, since Freesound may already have swapped the tokens; it has a 15-second limit instead, and the new tokens are saved. After a failed or cancelled **Use This**, the record goes first in History, so the dialog shows it again next time.
 
 `src/place.ts` imports the file with `importIntoProject`, then places it. Recordings under 30 seconds and sounds marked as loops come in warped and looping. A placement takes two or three Undo steps, because a transaction can't span the async steps of creating a track and then changing it.
 
@@ -72,6 +78,14 @@ In an unsaved Set, `importIntoProject` copies into Live's temporary project. Whe
 ### Used and This project
 
 Each **Use This** adds an entry to Used after placing: the record, where it went, and the project folder from the imported file's path. The SDK can't read the Set's name or path, so when the dialog opens `src/project.ts` looks through the Set's clips, Simplers and Drum Rack pads for a file in a project's `Samples/Imported`, `Recorded`, `Processed` or `Collected` folder. It stops at the first match, or after 500 objects or 0.3 seconds.
+
+### Saved state
+
+`state.json` in the extension's storage folder holds the settings, History, Saved and Used. A file that can't be read or isn't valid is renamed to `state.json.bad-<time>` before anything can save over it, and Crate Dig starts with defaults. When the dialog closes while it is refreshing the Freesound login, it waits up to 3 seconds for the new tokens, so they are saved.
+
+### Fonts
+
+The dialog uses Inter and DM Serif Display, Latin subsets only, from Fontsource (SIL Open Font License 1.1; the licences are in `src/page/fonts/`). `scripts/page-html.ts` inlines them into the page, with their licences in a comment, so the dialog loads no fonts from the network.
 
 ### Settings from earlier versions
 
@@ -90,7 +104,8 @@ Settings saved by versions with a source menu load into the crates: the old sour
 | `src/state.ts` | Saving settings, History, Saved and Used |
 | `src/server.ts` | The local server the dialog page is loaded from |
 | `src/ytdlp.ts` | Finding and running `yt-dlp` and `ffmpeg` on macOS and Windows |
-| `src/download.ts` | Downloading a record and tagging it |
+| `src/download.ts` | Downloading a record into its own folder, converting and tagging it, and removing the folder |
+| `src/errors.ts` | Error messages for HTTP and network failures |
 | `src/metadata.ts` | The tags that say where a file came from |
 | `src/place.ts` | Importing into the project and placing the clip or sample |
 | `src/project.ts` | Working out the open Set's project folder |

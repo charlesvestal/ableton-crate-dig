@@ -56,6 +56,10 @@ import {
   isArchiveSource,
   usedShown,
   THIS_PROJECT_UNKNOWN,
+  clearUsedShown,
+  clearButtonText,
+  setupLines,
+  waitAtMost,
   type Guide,
 } from "../src/page/logic.js";
 import { parseDialogResult } from "../src/protocol.js";
@@ -176,18 +180,30 @@ describe("source switches and setup", () => {
     expect(blockedSetup("sounds", off, false)).toEqual([]);
   });
 
-  it("notes sources that are on but not set up, once, in a short line", () => {
-    expect(setupNote(none, true)).toBe("Europeana and Discogs are off: set them up in Settings.");
-    expect(setupNote({ ...none, europeanaKey: "k" }, true)).toBe("Discogs is off: add a token in Settings.");
-    expect(setupNote({ ...none, europeanaKey: "k", discogsToken: "t" }, false)).toBe("Discogs is off: install yt-dlp (see Settings).");
-    expect(setupNote({ ...none, discogsToken: "t" }, true)).toBe("Europeana is off: add a key in Settings.");
+  it("notes sources that are on but not set up in a short line that names none of them", () => {
+    const note = "Enable additional sources in Settings.";
+    expect(setupNote(none, true)).toBe(note);
+    expect(setupNote({ ...none, europeanaKey: "k" }, true)).toBe(note);
+    expect(setupNote({ ...none, europeanaKey: "k", discogsToken: "t" }, false)).toBe(note);
+    expect(setupNote({ ...none, mode: "sounds" }, true)).toBe(note);
     expect(setupNote(ready, true)).toBe("");
-    // A source turned off on purpose isn't mentioned, nor one that wouldn't take part (Genre Radio).
+    // A source turned off on purpose isn't counted, nor one that wouldn't take part (Genre Radio).
     expect(setupNote({ ...none, europeanaKey: "k", sources: { ...none.sources, discogs: false } }, true)).toBe("");
     expect(setupNote({ ...none, records: { ...none.records, genre: "Radio" } }, true)).toBe("");
-    expect(setupNote({ ...none, mode: "sounds" }, true)).toBe("Freesound and Europeana sounds are off: set them up in Settings.");
-    expect(setupNote({ ...none, mode: "sounds", europeanaKey: "k" }, true)).toBe("Freesound is off: log in or add a key in Settings.");
-    expect(setupNote({ ...none, mode: "sounds", freesoundKey: "k" }, true)).toBe("Europeana sounds is off: add a key in Settings.");
+    for (const text of [setupNote(none, true), setupNote({ ...none, mode: "sounds" }, true)]) {
+      expect(text).not.toMatch(/Discogs|Europeana|Freesound|off/);
+    }
+  });
+
+  it("gives one short line per provider that needs setup, for the setup panel", () => {
+    expect(setupLines("sounds", none, true)).toEqual(["Freesound: log in or add a key", "Europeana sounds: add an API key"]);
+    expect(setupLines("records", { ...none, sources: { ...none.sources, archive78: false, netlabels: false, wikimedia: false, radio: false } }, false)).toEqual([
+      "Europeana: add an API key",
+      "Discogs: add a token and install yt-dlp",
+    ]);
+    expect(setupLines("records", { ...none, discogsToken: "t" }, false)).toEqual(["Europeana: add an API key", "Discogs: install yt-dlp"]);
+    expect(setupLines("records", none, true)).toEqual(["Europeana: add an API key", "Discogs: add a token"]);
+    expect(setupLines("sounds", { ...none, sources: { ...none.sources, freesound: false, europeanasounds: false } }, true)).toEqual([]);
   });
 });
 
@@ -470,11 +486,11 @@ describe("keyAction", () => {
     expect(keyAction("Escape", "button", true)).toBe("cancel");
   });
 
-  it("shuffles on Space only when focus is not in a field or on a button", () => {
+  it("digs on Space unless focus is in a field, a menu, the player's slider or a My Crate row", () => {
     expect(keyAction(" ", "other", false)).toBe("shuffle");
-    expect(keyAction(" ", "text", false)).toBeNull();
-    expect(keyAction(" ", "select", false)).toBeNull();
-    expect(keyAction(" ", "button", false)).toBeNull();
+    // A button keeps focus after a click (Back, My Crate, a History chip): Space still digs.
+    expect(keyAction(" ", "button", false)).toBe("shuffle");
+    for (const focus of ["text", "setting", "field", "select", "slider", "row"] as const) expect(keyAction(" ", focus, false)).toBeNull();
   });
 
   it("uses the record on Enter only when Use This is enabled and focus is not in a field or on a button", () => {
@@ -852,6 +868,7 @@ describe("the digging toast", () => {
   it("says why it moved on to another provider", () => {
     expect(digToastText({ source: "europeana", previous: { source: "discogs", outcome: "none" } }, false)).toBe("Nothing in Discogs, trying Europeana…");
     expect(digToastText({ source: "wikimedia", previous: { source: "discogs", outcome: "error" } }, false)).toBe("Discogs didn't answer, trying Wikimedia Commons…");
+    expect(digToastText({ source: "wikimedia", previous: { source: "europeana", outcome: "refused" } }, false)).toBe("Europeana refused the key, trying Wikimedia Commons…");
   });
 
   it("adds that archive.org can be slow, when a dig is slow and the provider is on archive.org", () => {
@@ -866,5 +883,50 @@ describe("the digging toast", () => {
   it("knows which providers are on archive.org", () => {
     expect(["archive78", "netlabels", "radio", "archivesfx"].every((s) => isArchiveSource(s as never))).toBe(true);
     expect(["europeana", "discogs", "wikimedia", "freesound", "europeanasounds"].some((s) => isArchiveSource(s as never))).toBe(false);
+  });
+});
+
+describe("Clear in Used", () => {
+  const entry = (id: string, projectPath: string, usedAt = 1) => ({ record: rec(id), usedAt, target: "Slot", project: "P", projectPath });
+  const a = entry("a", "/songs/A Project");
+  const b = entry("b", "/songs/B Project");
+  const a2 = entry("c", "/songs/A Project", 2);
+
+  it("clears only the entries shown, so This project never clears other projects", () => {
+    const used = [a2, b, a];
+    const shown = usedShown(used, "", true, "/songs/A Project");
+    expect(clearUsedShown(used, shown)).toEqual([b]);
+    // With This project off, everything shown goes.
+    expect(clearUsedShown(used, usedShown(used, "", false, "/songs/A Project"))).toEqual([]);
+    // The filter narrows what is shown, and so what is cleared.
+    expect(clearUsedShown(used, usedShown(used, "Artist b", false, ""))).toEqual([a2, a]);
+  });
+
+  it("keeps a second use of the same record that isn't shown", () => {
+    const again = { ...a, usedAt: 9, projectPath: "/songs/B Project" };
+    expect(clearUsedShown([again, a], [a])).toEqual([again]);
+  });
+
+  it("says what it clears, and asks with the count", () => {
+    expect(clearButtonText(false, 3, false)).toBe("Clear");
+    expect(clearButtonText(false, 3, true)).toBe("Clear this project");
+    expect(clearButtonText(true, 3, true)).toBe("Clear 3?");
+    expect(clearButtonText(true, 1, false)).toBe("Clear 1?");
+    expect(clearButtonText(true, 1234, false)).toBe("Clear 1,234?");
+  });
+});
+
+describe("waitAtMost", () => {
+  it("waits for a promise that settles in time", async () => {
+    let done = false;
+    await waitAtMost(new Promise<void>((resolve) => setTimeout(() => ((done = true), resolve()), 20)), 1000);
+    expect(done).toBe(true);
+  });
+  it("gives up after the time limit, and never throws", async () => {
+    const started = Date.now();
+    await expect(waitAtMost(new Promise(() => {}), 50)).resolves.toBeUndefined();
+    expect(Date.now() - started).toBeLessThan(500);
+    await expect(waitAtMost(Promise.reject(new Error("x")), 50)).resolves.toBeUndefined();
+    await expect(waitAtMost(null, 50)).resolves.toBeUndefined();
   });
 });

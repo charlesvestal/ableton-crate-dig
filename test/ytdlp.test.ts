@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { downloadYouTube, findFfmpeg, findYtDlp, platformTools, toolEnv, toolPath, ytDlpFinder, type Run } from "../src/ytdlp.js";
+import { downloadYouTube, execRun, findFfmpeg, findYtDlp, platformTools, toolEnv, toolPath, ytDlpFinder, type Run } from "../src/ytdlp.js";
 
 describe("findYtDlp", () => {
   // Installed extensions may not read outside their own folders, not even to check that
@@ -53,6 +53,7 @@ describe("downloadYouTube", () => {
           "-f",
           "bestaudio[ext=m4a]/bestaudio",
           "--no-playlist",
+          "--force-overwrites",
           "-o",
           "/tmp/x/A - B.%(ext)s",
           "--print",
@@ -74,6 +75,45 @@ describe("downloadYouTube", () => {
   it("throws when yt-dlp prints no file path", async () => {
     const run: Run = async () => ({ ok: true, stdout: "\n", stderr: "", error: "" });
     await expect(downloadYouTube("/bin/yt-dlp", "abc", "/tmp", "x", run)).rejects.toThrow("yt-dlp failed");
+  });
+});
+
+describe("cancelling", () => {
+  it("stops a running program when the signal fires, and says it was aborted", async () => {
+    const controller = new AbortController();
+    const started = Date.now();
+    const result = execRun(process.execPath, ["-e", "setTimeout(() => {}, 10000)"], 20_000, controller.signal);
+    setTimeout(() => controller.abort(), 100);
+    const done = await result;
+    expect(done.ok).toBe(false);
+    expect(done.aborted).toBe(true);
+    expect(Date.now() - started).toBeLessThan(5000);
+  });
+  it("doesn't start a program when the signal has already fired", async () => {
+    const controller = new AbortController();
+    controller.abort();
+    const done = await execRun(process.execPath, ["-e", ""], 20_000, controller.signal);
+    expect(done).toMatchObject({ ok: false, aborted: true });
+  });
+  it("passes the signal to yt-dlp and stops without retrying or a yt-dlp error when it fires", async () => {
+    const controller = new AbortController();
+    const signals: (AbortSignal | undefined)[] = [];
+    const run: Run = async (_cmd, _args, _timeout, signal) => {
+      signals.push(signal);
+      controller.abort();
+      return { ok: false, stdout: "", stderr: "ERROR: HTTP Error 403: Forbidden\n", error: "aborted", aborted: true };
+    };
+    const error = await downloadYouTube("/bin/yt-dlp", "abc", "/tmp", "x", run, async () => undefined, "darwin", controller.signal).catch((e: Error) => e);
+    expect(signals).toEqual([controller.signal]);
+    expect((error as Error).name).toBe("AbortError");
+  });
+  it("doesn't run yt-dlp once cancelled", async () => {
+    const controller = new AbortController();
+    controller.abort();
+    let calls = 0;
+    const run: Run = async () => (calls++, { ok: true, stdout: "/tmp/x.m4a\n", stderr: "", error: "" });
+    await expect(downloadYouTube("/bin/yt-dlp", "abc", "/tmp", "x", run, async () => undefined, "darwin", controller.signal)).rejects.toMatchObject({ name: "AbortError" });
+    expect(calls).toBe(0);
   });
 });
 
@@ -112,6 +152,17 @@ describe("downloadYouTube retries", () => {
       await expect(downloadYouTube("/bin/yt-dlp", "abc", "/tmp", "x", run, noPause)).rejects.toThrow(/isn't available/);
       expect(calls).toBe(1);
     }
+  });
+  it("says YouTube can't be reached when the network fails, and isn't answering on a server error", async () => {
+    for (const stderr of [
+      "ERROR: [youtube] abc: Unable to download API page: <urlopen error [Errno 8] nodename nor servname provided, or not known> (caused by URLError)\n",
+      "ERROR: [youtube] abc: Unable to download webpage: <urlopen error [Errno 51] Network is unreachable>\n",
+    ]) {
+      const run: Run = async () => ({ ok: false, stdout: "", stderr, error: "exit 1" });
+      await expect(downloadYouTube("/bin/yt-dlp", "abc", "/tmp", "x", run, noPause)).rejects.toThrow("Can't reach YouTube. Check your connection and try again.");
+    }
+    const run: Run = async () => ({ ok: false, stdout: "", stderr: "ERROR: unable to download video data: HTTP Error 503: Service Unavailable\n", error: "exit 1" });
+    await expect(downloadYouTube("/bin/yt-dlp", "abc", "/tmp", "x", run, noPause)).rejects.toThrow("YouTube isn't answering right now. Try again in a minute.");
   });
   it("doesn't retry other errors", async () => {
     let calls = 0;

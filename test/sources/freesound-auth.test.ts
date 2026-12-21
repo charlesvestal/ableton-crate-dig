@@ -189,8 +189,8 @@ describe("logIn", () => {
   });
 
   it("says when there is no connection or Freesound fails", async () => {
-    await expect(logIn("C", "V", fakeFetch({ [TOKEN_URL]: new Error("offline") }).fetch, NOW)).rejects.toThrow("No connection to freesound.org.");
-    await expect(logIn("C", "V", fakeFetch({ [TOKEN_URL]: { status: 503 } }).fetch, NOW)).rejects.toThrow("Freesound: HTTP 503");
+    await expect(logIn("C", "V", fakeFetch({ [TOKEN_URL]: new Error("offline") }).fetch, NOW)).rejects.toThrow("Can't reach Freesound. Check your connection and try again.");
+    await expect(logIn("C", "V", fakeFetch({ [TOKEN_URL]: { status: 503 } }).fetch, NOW)).rejects.toThrow("Freesound isn't answering right now. Try again in a minute.");
     await expect(logIn("C", "V", fakeFetch({ [TOKEN_URL]: { status: 200, json: {} } }).fetch, NOW)).rejects.toThrow("Freesound sent no token.");
   });
 

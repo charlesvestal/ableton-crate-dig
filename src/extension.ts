@@ -18,7 +18,7 @@ import {
 } from "@ableton-extensions/sdk";
 import pageHtml from "page-html";
 import { showMessage } from "./dialog.js";
-import { downloadRecordInfo, realDownloadDeps } from "./download.js";
+import { downloadRecordInfo, realDownloadDeps, removeDownload, type Downloaded } from "./download.js";
 import { platformOf } from "./model.js";
 import { parseDialogResult } from "./protocol.js";
 import { placeRecord, type PlaceTarget } from "./place.js";
@@ -26,8 +26,8 @@ import { currentProjectPath, type SongLike } from "./project.js";
 import { redactSettings } from "./redact.js";
 import { LOGGED_OUT, loginForDownload } from "./sources/freesound-auth.js";
 import { startPageServer } from "./server.js";
-import { appendUsed, loadState, saveState } from "./state.js";
-import { findFfmpeg, ytDlpFinder } from "./ytdlp.js";
+import { appendUsed, loadState, putFirstInHistory, saveState } from "./state.js";
+import { findFfmpeg, isCancelled, throwIfCancelled, ytDlpFinder } from "./ytdlp.js";
 
 /** Finds yt-dlp once per path setting (running it takes about a second). */
 const findYtDlp = ytDlpFinder();
@@ -145,12 +145,17 @@ async function dig(context: Context, target: PlaceTarget): Promise<void> {
   const record = parsed.record;
   debug(`use ${record.source} ${record.id}: ${record.artist} - ${record.title}`);
   const warnings: string[] = [];
+  const log = (m: string) => console.log(m);
+  let downloaded: Downloaded | null = null;
   try {
     await context.ui.withinProgressDialog(`Getting "${record.title}"…`, {}, async (_update, signal) => {
       // ffmpeg makes WAV files only with Save as WAV on, but always converts formats Live can't open (Opus, WebM).
       const ff = await ffmpeg();
+      throwIfCancelled(signal);
       // Freesound originals need the login, refreshed first if it expires within a minute.
-      const login = await loginForDownload(record, parsed.settings, fetch);
+      // Cancel doesn't stop the refresh: Freesound may already have swapped the tokens, and
+      // the new ones must be saved. It has its own time limit instead.
+      const login = await loginForDownload(record, parsed.settings, (url, init) => fetch(url, { ...init, signal: AbortSignal.timeout(LOGIN_TIMEOUT_MS) }));
       if (login.settings) {
         debug(login.loggedOut ? "Freesound refused the refresh token: logged out, downloading the preview" : "Freesound login refreshed");
         try {
@@ -159,11 +164,13 @@ async function dig(context: Context, target: PlaceTarget): Promise<void> {
           console.error(`[crate-dig] could not save state: ${errorMessage(error)}`);
         }
       }
+      throwIfCancelled(signal);
       if (login.loggedOut) warnings.push(`Freesound logged you out, so this sound came in as its MP3 preview. ${LOGGED_OUT}`);
       const deps = {
         ...realDownloadDeps(await findYtDlp(parsed.settings.ytDlpPath), parsed.settings.wav ? ff : null, ff),
-        log: (m: string) => console.log(m),
+        log,
         freesoundToken: login.token,
+        signal,
       };
       debug(
         record.source === "discogs"
@@ -172,12 +179,10 @@ async function dig(context: Context, target: PlaceTarget): Promise<void> {
             ? `downloading Freesound original ${record.id} (${record.fileType})`
             : `downloading ${record.audioUrl}`,
       );
-      const { path: file, seconds, tagged } = await downloadRecordInfo(record, downloadFolder(context), deps);
+      downloaded = await downloadRecordInfo(record, downloadFolder(context), deps);
+      const { path: file, seconds, tagged } = downloaded;
       debug(`downloaded ${file}, ${seconds === null ? "length unknown" : `${seconds} s`}, ${tagged ? "tagged" : "not tagged"}`);
-      if (signal.aborted) {
-        debug("progress dialog cancelled, not placing");
-        return;
-      }
+      throwIfCancelled(signal);
       const placed = await placeRecord(context, target, file, record, seconds);
       console.log(`[crate-dig] ${placed.log}`);
       // Once per unsaved Set (its temp project) per session.
@@ -187,18 +192,35 @@ async function dig(context: Context, target: PlaceTarget): Promise<void> {
       }
       // The page can't know the import worked (the dialog is closed by now), so Used is added to here.
       try {
-        appendUsed(path, { record, usedAt: Date.now(), target: placed.target, project: placed.project, projectPath: placed.projectPath }, (m) => console.log(m));
+        appendUsed(path, { record, usedAt: Date.now(), target: placed.target, project: placed.project, projectPath: placed.projectPath }, log);
       } catch (error) {
         console.error(`[crate-dig] could not save Used: ${errorMessage(error)}`);
       }
     });
   } catch (error) {
+    // The record goes first in History, so the dialog shows it again next time.
+    try {
+      putFirstInHistory(path, record, log);
+    } catch (saveError) {
+      console.error(`[crate-dig] could not save state: ${errorMessage(saveError)}`);
+    }
+    if (isCancelled(error)) {
+      debug("progress dialog cancelled: stopped, nothing placed");
+      return;
+    }
     console.error("[crate-dig] failed", error);
     await showMessage(context.ui, TITLE, [errorMessage(error)]).catch(() => undefined);
     return;
+  } finally {
+    // importIntoProject copied the file into the project (or it failed): the download goes.
+    const done = downloaded as Downloaded | null;
+    if (done) await removeDownload(done.folder, { log });
   }
   if (warnings.length) await showMessage(context.ui, TITLE, warnings).catch(() => undefined);
 }
+
+/** How long a Freesound login refresh may take before a download goes on without it. */
+const LOGIN_TIMEOUT_MS = 15_000;
 
 /** Unsaved Sets (temp project paths) already warned about this session. */
 const warnedProjects = new Set<string>();
@@ -259,7 +281,7 @@ export function activate(activation: ActivationContext) {
   const context = initialize(activation, "1.0.0");
   console.log("[crate-dig] loaded");
   // Look for yt-dlp now, so the first dialog opens without waiting for it.
-  void findYtDlp(loadState(statePath(context), () => undefined).settings.ytDlpPath);
+  void findYtDlp(loadState(statePath(context), (m) => console.log(m)).settings.ytDlpPath);
   void ffmpeg();
 
   let busy = false;

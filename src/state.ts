@@ -15,14 +15,18 @@ function defaults(): SavedState {
   return { settings: defaultSettings(), history: [], saved: [], used: [] };
 }
 
-/** Reads `state.json`. Missing gives defaults quietly; unreadable gives defaults and one log line. */
-export function loadState(path: string, log: (message: string) => void = () => {}): SavedState {
+/**
+ * Reads `state.json`. Missing gives defaults quietly. A file that can't be read or isn't
+ * valid is renamed to `state.json.bad-<time>` first, so nothing saves over it, and the
+ * defaults come with a log line.
+ */
+export function loadState(path: string, log: (message: string) => void = () => {}, now: () => number = Date.now): SavedState {
   let text: string;
   try {
     text = readFileSync(path, "utf8");
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "ENOENT") log(`[crate-dig] could not read state: ${String(error)}`);
-    return defaults();
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return defaults();
+    return setAside(path, `could not read state: ${String(error)}`, log, now);
   }
   try {
     const value: unknown = JSON.parse(text);
@@ -35,9 +39,20 @@ export function loadState(path: string, log: (message: string) => void = () => {
       used: normalizeUsed(obj.used),
     };
   } catch (error) {
-    log(`[crate-dig] state.json is not valid, using defaults: ${String(error)}`);
-    return defaults();
+    return setAside(path, `state.json is not valid: ${String(error)}`, log, now);
   }
+}
+
+/** Renames a bad state file to `<path>.bad-<time>` and logs it; the defaults. */
+function setAside(path: string, why: string, log: (message: string) => void, now: () => number): SavedState {
+  const aside = `${path}.bad-${new Date(now()).toISOString().replace(/[:.]/g, "-")}`;
+  try {
+    renameSync(path, aside);
+    log(`[crate-dig] ${why}. Moved it to ${aside} and started with defaults.`);
+  } catch (error) {
+    log(`[crate-dig] ${why}. Couldn't move it aside (${String(error)}); using defaults.`);
+  }
+  return defaults();
 }
 
 /**
@@ -67,4 +82,11 @@ export function saveState(
 export function appendUsed(path: string, entry: UsedRecord, log: (message: string) => void = () => {}): void {
   const state = loadState(path, log);
   saveState(path, { ...state, used: [entry, ...state.used].slice(0, USED_LIMIT) });
+}
+
+/** Puts `record` first in History in `state.json`, once, keeping everything else (after a Use This that failed). */
+export function putFirstInHistory(path: string, record: DigRecord, log: (message: string) => void = () => {}): void {
+  const state = loadState(path, log);
+  const rest = state.history.filter((r) => r.source !== record.source || r.id !== record.id);
+  saveState(path, { ...state, history: [record, ...rest] });
 }

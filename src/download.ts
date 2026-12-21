@@ -1,9 +1,15 @@
-import { mkdir as fsMkdir, rename as fsRename, rm as fsRm, writeFile as fsWriteFile } from "node:fs/promises";
+import { createWriteStream } from "node:fs";
+import { mkdir as fsMkdir, mkdtemp, rename as fsRename, rm as fsRm } from "node:fs/promises";
+import { join as nodeJoin } from "node:path";
+import { Readable, Transform } from "node:stream";
+import { pipeline } from "node:stream/promises";
+import type { ReadableStream as WebReadableStream } from "node:stream/web";
+import { downloadErrorMessage, networkErrorMessage, stalledMessage } from "./errors.js";
 import { metadataArgs } from "./metadata.js";
 import type { DigRecord } from "./model.js";
 import { freesoundOriginalUrl, originalExtension } from "./sources/freesound.js";
 import { bearerHeaders } from "./sources/freesound-auth.js";
-import { downloadYouTube, execRun, platformTools, type Run } from "./ytdlp.js";
+import { cancelledError, downloadYouTube, execRun, isCancelled, platformTools, throwIfCancelled, type Run } from "./ytdlp.js";
 
 const MAX_NAME = 120;
 
@@ -70,15 +76,31 @@ const SOURCE_NAMES: Record<DigRecord["source"], string> = {
 /** Formats Live can't open, by extension, and their names: they are always converted to WAV. */
 const NEEDS_CONVERSION: Record<string, string> = { ".opus": "Opus", ".webm": "WebM" };
 
+/** What a download needs from a fetch response. */
+export interface DownloadResponse {
+  ok: boolean;
+  status: number;
+  headers?: { get(name: string): string | null };
+  body?: ReadableStream<Uint8Array> | null;
+  arrayBuffer(): Promise<ArrayBuffer>;
+}
+
 export interface DownloadDeps {
-  fetch: (url: string, init?: { headers?: Record<string, string> }) => Promise<{
-    ok: boolean;
-    status: number;
-    headers?: { get(name: string): string | null };
-    arrayBuffer(): Promise<ArrayBuffer>;
-  }>;
-  writeFile: (path: string, data: Buffer) => Promise<void>;
+  fetch: (url: string, init?: { headers?: Record<string, string>; signal?: AbortSignal }) => Promise<DownloadResponse>;
+  /**
+   * Writes a response's body to `path` as it arrives, calling `onData` for each piece.
+   * Stops when `signal` fires.
+   */
+  save: (path: string, res: DownloadResponse, signal: AbortSignal, onData: () => void) => Promise<void>;
   mkdir: (path: string) => Promise<void>;
+  /** Makes a new, empty folder in `parent` for one record's download; defaults to fs.mkdtemp. */
+  makeFolder?: (parent: string) => Promise<string>;
+  /** Deletes a folder and everything in it; defaults to fs.rm, recursive. */
+  removeFolder?: (path: string) => Promise<void>;
+  /** Cancel in the progress dialog: stops fetches, yt-dlp and ffmpeg. */
+  signal?: AbortSignal;
+  /** How long a download may go without receiving anything before it is stopped. */
+  stallMs?: number;
   /** yt-dlp's path, or null if it was not found. */
   ytDlp: string | null;
   /** ffmpeg's path, or null: with it, downloads under 10 minutes are turned into WAV files. */
@@ -117,8 +139,10 @@ export function realDownloadDeps(ytDlp: string | null, ffmpeg: string | null = n
   return {
     // fetch follows Freesound's redirect to the file, and drops the Authorization header if it goes to another host.
     fetch: (url, init) => fetch(url, init),
-    writeFile: (path, data) => fsWriteFile(path, data),
+    save: saveBody,
     mkdir: async (path) => void (await fsMkdir(path, { recursive: true })),
+    makeFolder: (parent) => mkdtemp(nodeJoin(parent, "rec-")),
+    removeFolder: (path) => fsRm(path, { recursive: true, force: true, maxRetries: 2 }),
     ytDlp,
     ffmpeg,
     convertFfmpeg,
@@ -127,28 +151,71 @@ export function realDownloadDeps(ytDlp: string | null, ffmpeg: string | null = n
   };
 }
 
-/** A downloaded file and its duration in seconds, or null when it couldn't be read. */
+/** Writes a response's body to `path` as it arrives (never the whole file in memory). */
+async function saveBody(path: string, res: DownloadResponse, signal: AbortSignal, onData: () => void): Promise<void> {
+  if (!res.body) throw new Error("The server sent no file.");
+  const counter = new Transform({
+    transform(chunk, _encoding, done) {
+      onData();
+      done(null, chunk);
+    },
+  });
+  await pipeline(Readable.fromWeb(res.body as WebReadableStream<Uint8Array>), counter, createWriteStream(path), { signal });
+}
+
+/** A downloaded file, its duration in seconds (null when it couldn't be read), and the folder it is in. */
 export interface Downloaded {
   path: string;
   seconds: number | null;
   /** Whether the record's source was written into the file's tags. */
   tagged: boolean;
+  /** The record's own download folder: remove it (removeDownload) once the file is imported. */
+  folder: string;
 }
 
-/** Downloads a record's audio into `folder` and returns the file path. */
-export async function downloadRecord(record: DigRecord, folder: string, deps: DownloadDeps): Promise<string> {
-  return (await download(record, folder, deps)).path;
+/** Downloads a record's audio into a new folder in `parent` and returns the file path. */
+export async function downloadRecord(record: DigRecord, parent: string, deps: DownloadDeps): Promise<string> {
+  return (await inOwnFolder(record, parent, deps, false)).path;
 }
 
 /**
- * Downloads like `downloadRecord`, and also returns the duration, read with ffmpeg
- * (either the Save as WAV or the converting one). Null without ffmpeg.
+ * Downloads a record's audio into a new folder of its own in `parent`, so two records with
+ * the same name never share a file, and returns the file, its duration (read with either
+ * ffmpeg; null without one) and the folder. On an error or Cancel, the folder is removed.
  */
-export async function downloadRecordInfo(record: DigRecord, folder: string, deps: DownloadDeps): Promise<Downloaded> {
-  const { path, seconds, tagged } = await download(record, folder, deps);
-  if (seconds !== undefined) return { path, seconds, tagged };
-  const ffmpeg = deps.ffmpeg ?? deps.convertFfmpeg ?? null;
-  return { path, seconds: ffmpeg ? await readDuration(path, ffmpeg, deps.run ?? execRun) : null, tagged };
+export function downloadRecordInfo(record: DigRecord, parent: string, deps: DownloadDeps): Promise<Downloaded> {
+  return inOwnFolder(record, parent, deps, true);
+}
+
+/** Downloads into a new folder in `parent`, removed again on an error or Cancel; with `readSeconds`, reads the duration if it wasn't read on the way. */
+async function inOwnFolder(record: DigRecord, parent: string, deps: DownloadDeps, readSeconds: boolean): Promise<Downloaded> {
+  throwIfCancelled(deps.signal);
+  await deps.mkdir(parent);
+  const folder = await (deps.makeFolder ?? ((p: string) => mkdtemp(nodeJoin(p, "rec-"))))(parent);
+  try {
+    const { path, seconds, tagged } = await download(record, folder, deps);
+    throwIfCancelled(deps.signal);
+    if (seconds !== undefined) return { path, seconds, tagged, folder };
+    const ffmpeg = deps.ffmpeg ?? deps.convertFfmpeg ?? null;
+    const probe = ffmpeg && readSeconds ? await runProbe(path, ffmpeg, deps) : null;
+    throwIfCancelled(deps.signal);
+    return { path, seconds: probe === null ? null : parseDuration(probe), tagged, folder };
+  } catch (error) {
+    await removeDownload(folder, deps);
+    throw deps.signal?.aborted ? cancelledError() : error;
+  }
+}
+
+/**
+ * Deletes a record's download folder, with whatever is in it (a converted file's original,
+ * a yt-dlp .part file). Never throws: a file left behind must not fail an import.
+ */
+export async function removeDownload(folder: string, deps: Pick<DownloadDeps, "removeFolder" | "log"> = {}): Promise<void> {
+  try {
+    await (deps.removeFolder ?? ((p: string) => fsRm(p, { recursive: true, force: true, maxRetries: 2 })))(folder);
+  } catch (error) {
+    (deps.log ?? (() => {}))(`[crate-dig] couldn't remove ${folder}: ${error instanceof Error ? error.message : String(error)}`);
+  }
 }
 
 /** A file on the way, its duration if it was read (undefined if it wasn't), and whether it is tagged yet. */
@@ -157,6 +224,7 @@ type Fetched = { path: string; seconds?: number | null; tagged?: boolean };
 /** The file, its duration if it was read on the way, and whether it was tagged. */
 async function download(record: DigRecord, folder: string, deps: DownloadDeps): Promise<Fetched & { tagged: boolean }> {
   const file = await fetchAudio(record, folder, deps);
+  throwIfCancelled(deps.signal);
   if (file.tagged || !deps.tag) return { ...file, tagged: Boolean(file.tagged) };
   return { ...file, tagged: await tagInPlace(file.path, record, deps) };
 }
@@ -180,12 +248,14 @@ async function tagInPlace(path: string, record: DigRecord, deps: DownloadDeps): 
   try {
     // Audio streams only: a cover image some formats can't hold would make the copy fail.
     const args = ["-y", "-loglevel", "error", "-i", path, "-map", "0:a", "-c", "copy", "-map_metadata", "0", ...metadataArgs(record), temp];
-    const result = await (deps.run ?? execRun)(ffmpeg, args, 120_000);
+    const result = await (deps.run ?? execRun)(ffmpeg, args, 120_000, deps.signal);
+    throwIfCancelled(deps.signal);
     if (!result.ok) throw new Error(result.stderr.trim().split("\n").pop() || result.error);
     await (deps.rename ?? fsRename)(temp, path);
     return true;
   } catch (error) {
     await remove(temp).catch(() => undefined);
+    if (isCancelled(error)) throw error;
     log(`[crate-dig] couldn't tag ${path}, importing it untagged: ${error instanceof Error ? error.message : String(error)}`);
     return false;
   }
@@ -216,6 +286,55 @@ export function downloadSource(record: DigRecord, freesoundToken: string | null 
 /** Statuses on which a Freesound original falls back to the preview: the login or the file isn't there. */
 const ORIGINAL_FALLBACK = [401, 403, 404];
 
+/** How long a download may go without receiving anything (headers or data) before it stops. */
+export const STALL_MS = 30_000;
+
+/**
+ * Fetches `url` and writes its body to `path`, stopping when `deps.signal` fires (Cancel:
+ * an AbortError) or when nothing arrives for `deps.stallMs` (an error that says so).
+ */
+async function fetchTo(
+  url: string,
+  headers: Record<string, string> | undefined,
+  name: string,
+  deps: DownloadDeps,
+  write: (res: DownloadResponse, signal: AbortSignal, onData: () => void) => Promise<string>,
+): Promise<{ res: DownloadResponse; path: string | null }> {
+  const stall = new AbortController();
+  const ms = deps.stallMs ?? STALL_MS;
+  let timer = setTimeout(() => stall.abort(), ms);
+  const poke = () => {
+    clearTimeout(timer);
+    timer = setTimeout(() => stall.abort(), ms);
+  };
+  const signal = deps.signal ? AbortSignal.any([deps.signal, stall.signal]) : stall.signal;
+  try {
+    let res: DownloadResponse;
+    try {
+      res = await deps.fetch(url, { ...(headers ? { headers } : {}), signal });
+    } catch (error) {
+      throwIfCancelled(deps.signal);
+      if (stall.signal.aborted) throw new Error(stalledMessage(name));
+      throw new Error(networkErrorMessage(name), { cause: error });
+    }
+    throwIfCancelled(deps.signal);
+    if (!res.ok) {
+      await res.body?.cancel().catch(() => undefined);
+      return { res, path: null };
+    }
+    poke();
+    try {
+      return { res, path: await write(res, signal, poke) };
+    } catch (error) {
+      throwIfCancelled(deps.signal);
+      if (stall.signal.aborted) throw new Error(stalledMessage(name));
+      throw error;
+    }
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /** Downloads the audio, converting it to WAV when it should, with the tags when `deps.tag`. */
 async function fetchAudio(record: DigRecord, folder: string, deps: DownloadDeps): Promise<Fetched> {
   const tags = deps.tag ? metadataArgs(record) : [];
@@ -225,28 +344,34 @@ async function fetchAudio(record: DigRecord, folder: string, deps: DownloadDeps)
   if (record.source !== "discogs") {
     const name = SOURCE_NAMES[record.source];
     if (!record.audioUrl) throw new Error(`${name}: the record has no audio file`);
-    await deps.mkdir(folder);
-    let source = downloadSource(record, deps.freesoundToken);
-    let res = await deps.fetch(source.url, source.headers ? { headers: source.headers } : undefined);
-    if (source.original && ORIGINAL_FALLBACK.includes(res.status)) {
-      (deps.log ?? (() => {}))(`[crate-dig] Freesound original gave HTTP ${res.status}, downloading the preview instead`);
-      source = downloadSource(record, null);
-      res = await deps.fetch(source.url);
-    }
-    if (!res.ok) throw new Error(`${name}: HTTP ${res.status}`);
-    const type = res.headers?.get("content-type") ?? null;
-    if (type && /^text\/html\b/i.test(type)) throw new Error(`${name}: the link gave a web page, not audio`);
-    const extension = source.extension ?? audioExtension(source.url, type);
-    const format = NEEDS_CONVERSION[extension];
     const converter = deps.convertFfmpeg ?? deps.ffmpeg ?? null;
-    if (format && !converter) {
-      const install = platform === "win32" ? "winget install Gyan.FFmpeg (then restart Live)" : "brew install ffmpeg";
-      throw new Error(`Live can't open this ${format} file. Install ffmpeg to convert it: ${install}`);
+    let source = downloadSource(record, deps.freesoundToken);
+    /** Checks the response and writes the file; its path. */
+    const write = async (res: DownloadResponse, signal: AbortSignal, onData: () => void): Promise<string> => {
+      const type = res.headers?.get("content-type") ?? null;
+      if (type && /^text\/html\b/i.test(type)) throw new Error(`${name}: the link gave a web page, not audio`);
+      const extension = source.extension ?? audioExtension(source.url, type);
+      const format = NEEDS_CONVERSION[extension];
+      if (format && !converter) {
+        const install = platform === "win32" ? "winget install Gyan.FFmpeg (then restart Live)" : "brew install ffmpeg";
+        throw new Error(`Live can't open this ${format} file. Install ffmpeg to convert it: ${install}`);
+      }
+      const path = join(folder, `${base}${extension}`);
+      await deps.save(path, res, signal, onData);
+      return path;
+    };
+    let got = await fetchTo(source.url, source.headers, name, deps, write);
+    if (source.original && ORIGINAL_FALLBACK.includes(got.res.status)) {
+      (deps.log ?? (() => {}))(`[crate-dig] Freesound original gave HTTP ${got.res.status}, downloading the preview instead`);
+      source = downloadSource(record, null);
+      got = await fetchTo(source.url, undefined, name, deps, write);
     }
-    const path = join(folder, `${base}${extension}`);
-    await deps.writeFile(path, Buffer.from(await res.arrayBuffer()));
+    if (!got.path) throw new Error(downloadErrorMessage(name, got.res.status));
+    const path = got.path;
+    throwIfCancelled(deps.signal);
+    const format = NEEDS_CONVERSION[/\.[^./\\]+$/.exec(path)?.[0] ?? ""];
     if (format) {
-      const wav = await convertToWav(path, converter!, deps.run ?? execRun, tags);
+      const wav = await convertToWav(path, converter!, deps, tags, []);
       if (!wav) throw new Error(`Couldn't convert this ${format} file for Live.`);
       return { path: wav, tagged: tags.length > 0 };
     }
@@ -257,8 +382,7 @@ async function fetchAudio(record: DigRecord, folder: string, deps: DownloadDeps)
     const install = platform === "win32" ? "winget install yt-dlp.yt-dlp (then restart Live)" : "brew install yt-dlp";
     throw new Error(`yt-dlp not found. Install it with: ${install}`);
   }
-  await deps.mkdir(folder);
-  const path = await downloadYouTube(deps.ytDlp, record.youtubeId, folder, base, deps.run ?? execRun, undefined, platform);
+  const path = await downloadYouTube(deps.ytDlp, record.youtubeId, folder, base, deps.run ?? execRun, undefined, platform, deps.signal);
   return toWav(path, deps, tags);
 }
 
@@ -280,32 +404,54 @@ export function parseDuration(text: string): number | null {
  * minutes: Live loads a WAV about twice as fast as an MP3 or M4A, since it skips decoding.
  * A longer recording stays as it is, to keep projects smaller. If the duration can't be
  * read, it is converted. Keeps the original if the conversion fails. `tags` (ffmpeg
- * -metadata arguments) go into the WAV in the same run.
+ * -metadata arguments) go into the WAV in the same run. A file of more than 16 bits
+ * becomes a 24-bit (or 32-bit float) WAV, so nothing is lost.
  */
 async function toWav(path: string, deps: DownloadDeps, tags: string[] = []): Promise<Fetched> {
   // WAV and AIFF are already uncompressed: Live loads them as fast as a WAV.
   if (!deps.ffmpeg || /\.(wav|aiff?)$/i.test(path)) return { path };
-  const run = deps.run ?? execRun;
-  const seconds = await readDuration(path, deps.ffmpeg, run);
+  const probe = await runProbe(path, deps.ffmpeg, deps);
+  throwIfCancelled(deps.signal);
+  const seconds = parseDuration(probe);
   if (seconds !== null && seconds >= WAV_MAX_SECONDS) return { path, seconds };
-  const wav = await convertToWav(path, deps.ffmpeg, run, tags);
+  const wav = await convertToWav(path, deps.ffmpeg, deps, tags, wavCodecArgs(probe));
   return wav ? { path: wav, seconds, tagged: tags.length > 0 } : { path, seconds };
 }
 
-/** The file's duration in seconds, or null if ffmpeg can't read it. */
-async function readDuration(path: string, ffmpeg: string, run: Run): Promise<number | null> {
+/** ffmpeg's description of the file (its stderr), from which the duration and sample format are read. */
+async function runProbe(path: string, ffmpeg: string, deps: DownloadDeps): Promise<string> {
   // With no output file, ffmpeg exits with an error, but first prints the input's details.
-  const probe = await run(ffmpeg, ["-hide_banner", "-i", path], 30_000);
-  return parseDuration(probe.stderr);
+  const probe = await (deps.run ?? execRun)(ffmpeg, ["-hide_banner", "-i", path], 30_000, deps.signal);
+  throwIfCancelled(deps.signal);
+  return probe.stderr;
+}
+
+/** Codecs that throw bits away: decoded, they say "fltp", but 16 bits keep everything they have. */
+const LOSSY = /^(mp3|mp2|aac|vorbis|opus|wmav\d|ac3|eac3|amr)/i;
+
+/**
+ * The WAV codec for a file, from ffmpeg's "Stream #0:0: Audio: flac, 96000 Hz, stereo,
+ * s32 (24 bit)" line: pcm_s24le for integer audio of more than 16 bits, pcm_f32le for
+ * floating-point audio (pcm_f32le, pcm_f64), and nothing (ffmpeg's 16-bit default) for
+ * 16-bit and lossy files, or when it can't tell.
+ */
+export function wavCodecArgs(probe: string): string[] {
+  const m = /Stream #\S+.*?: Audio: ([^,\s]+)[^,]*,(?:[^,]*,){2}\s*([a-z0-9]+)(?:\s*\((\d+) bit\))?/.exec(probe);
+  if (!m) return [];
+  const [, codec, format, bits] = m;
+  if (LOSSY.test(codec)) return [];
+  if (/^(flt|dbl)p?$/.test(format)) return ["-c:a", "pcm_f32le"];
+  const depth = bits ? Number(bits) : /^s32p?$/.test(format) ? 32 : /^s64p?$/.test(format) ? 64 : 16;
+  return depth > 16 ? ["-c:a", "pcm_s24le"] : [];
 }
 
 /**
  * Converts the file to WAV next to it, with `tags` (-metadata arguments: WAV keeps them in
- * a LIST/INFO chunk); the WAV's path, or null if ffmpeg failed.
+ * a LIST/INFO chunk) and `codec` (see wavCodecArgs); the WAV's path, or null if ffmpeg failed.
  */
-async function convertToWav(path: string, ffmpeg: string, run: Run, tags: string[] = []): Promise<string | null> {
+async function convertToWav(path: string, ffmpeg: string, deps: DownloadDeps, tags: string[], codec: string[]): Promise<string | null> {
   const wav = path.replace(/\.[^./\\]+$/, ".wav");
-  const result = await run(ffmpeg, ["-y", "-loglevel", "error", "-i", path, ...tags, wav], 120_000);
+  const result = await (deps.run ?? execRun)(ffmpeg, ["-y", "-loglevel", "error", "-i", path, ...codec, ...tags, wav], 120_000, deps.signal);
+  throwIfCancelled(deps.signal);
   return result.ok ? wav : null;
 }
-

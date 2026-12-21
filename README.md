@@ -51,11 +51,11 @@ Short sounds (under 30 seconds) and loops come in warped and looping, so they pl
 
 - **Records / Sounds** at the top picks the crate. Set the filters and click **Dig!**.
 - **Play**, **restart** and the player bar let you listen. **Back** goes to the previous record, and the **History** strip lists what you've heard.
-- **Use This** brings the record into Live.
+- **Use This** brings the record into Live. **Cancel** in the progress window stops the download.
 - The **bookmark** in the corner of a record saves it for later.
 - **My Crate** (next to the gear) has two lists:
   - **Saved:** records you bookmarked, each with an optional note such as "breaks at 1:15".
-  - **Used:** every record you brought into Live, with where it went and when. Turn on **This project** to see only what you used in the open project.
+  - **Used:** every record you brought into Live, with where it went and when. Turn on **This project** to see only what you used in the open project; **Clear this project** then clears only those.
 - Click a record's link to copy it. The dialog can't open your browser, so paste the link there.
 
 **Keys:** Space digs, P plays or pauses, R restarts, S saves, M opens My Crate, Enter uses the record, Escape closes.
@@ -84,7 +84,7 @@ You can switch any source off in **Settings > Providers**.
 
 - **Rights:** make sure you have the rights to a recording before you release music that uses it. Each record shows its licence where the source gives one. Discogs records are other people's YouTube uploads, and most need clearing. The Great 78 Project's records are for "research, teaching, and private study". Netlabel releases are often marked NC (no commercial use) or ND (no derivatives).
 - **Where did this sample come from?** Check **Used** in My Crate. With ffmpeg installed, the source is also written into the file's tags.
-- **Nothing matches?** The open archives have few recordings from after the 1950s, because of copyright. Discogs covers every era.
+- **Nothing matches?** The open archives have few recordings from after the 1950s, because of copyright. Try different filters, or enable additional sources in **Settings**.
 - Discogs data is provided by Discogs. Crate Dig is not affiliated with Discogs, YouTube, archive.org, Europeana, Wikimedia or Freesound.
 
 ## Contributing

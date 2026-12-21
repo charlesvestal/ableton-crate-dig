@@ -1,5 +1,6 @@
 import { execFile } from "node:child_process";
 import { posix, win32 } from "node:path";
+import { networkErrorMessage, serverDownMessage } from "./errors.js";
 
 /** The outcome of running a program. Never rejects: failures come back with `ok: false`. */
 export interface RunResult {
@@ -8,9 +9,29 @@ export interface RunResult {
   stderr: string;
   /** The error message when `ok` is false (exit code, timeout, not found); "" otherwise. */
   error: string;
+  /** True when the program was stopped (or never started) because the signal fired. */
+  aborted?: boolean;
 }
 
-export type Run = (cmd: string, args: string[], timeoutMs: number) => Promise<RunResult>;
+/** Runs a program; `signal` stops it (Cancel in the progress dialog). */
+export type Run = (cmd: string, args: string[], timeoutMs: number, signal?: AbortSignal) => Promise<RunResult>;
+
+/** Throws an AbortError when `signal` has fired. */
+export function throwIfCancelled(signal: AbortSignal | undefined): void {
+  if (signal?.aborted) throw cancelledError();
+}
+
+/** The error a cancelled download throws: an AbortError, which callers don't show. */
+export function cancelledError(): Error {
+  const error = new Error("Cancelled");
+  error.name = "AbortError";
+  return error;
+}
+
+/** Whether `error` means the user cancelled. */
+export function isCancelled(error: unknown): boolean {
+  return error instanceof Error && error.name === "AbortError";
+}
 
 type Env = Record<string, string | undefined>;
 
@@ -19,11 +40,13 @@ type Env = Record<string, string | undefined>;
  * program's own folder and the package managers' folders are added: yt-dlp needs deno
  * (to pass YouTube's checks) and ffmpeg (to fix up the audio file) from there.
  */
-export const execRun: Run = (cmd, args, timeoutMs) =>
+export const execRun: Run = (cmd, args, timeoutMs, signal) =>
   new Promise((resolve) => {
+    if (signal?.aborted) return resolve({ ok: false, stdout: "", stderr: "", error: "Cancelled", aborted: true });
     const env = toolEnv(process.env, cmd);
-    execFile(cmd, args, { timeout: timeoutMs, maxBuffer: 16 * 1024 * 1024, env }, (error, stdout, stderr) => {
-      resolve({ ok: !error, stdout: String(stdout), stderr: String(stderr), error: error ? error.message : "" });
+    execFile(cmd, args, { timeout: timeoutMs, maxBuffer: 16 * 1024 * 1024, env, signal }, (error, stdout, stderr) => {
+      const aborted = Boolean(signal?.aborted);
+      resolve({ ok: !error, stdout: String(stdout), stderr: String(stderr), error: error ? error.message : "", ...(aborted ? { aborted } : {}) });
     });
   });
 
@@ -170,6 +193,12 @@ const FORBIDDEN_RETRIES = 2;
 const isUnavailable = (stderr: string) =>
   /is not available|Video unavailable|Private video|not made this video available|has been removed/i.test(stderr);
 
+/** yt-dlp couldn't connect at all (no network, no DNS). */
+const isOffline = (stderr: string) =>
+  /urlopen error|nodename nor servname|Name or service not known|Temporary failure in name resolution|Network is unreachable|getaddrinfo failed|No route to host/i.test(stderr);
+/** YouTube answered with a server error. */
+const isServerError = (stderr: string) => /HTTP Error 5\d\d/.test(stderr);
+
 function lastLine(text: string): string {
   return text.split("\n").map((line) => line.trim()).filter(Boolean).pop() ?? "";
 }
@@ -187,7 +216,9 @@ export async function downloadYouTube(
   run: Run = execRun,
   pause: (ms: number) => Promise<void> = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
   platform: string = process.platform,
+  signal?: AbortSignal,
 ): Promise<string> {
+  throwIfCancelled(signal);
   const windows = platform === "win32";
   const args = [
     "-f",
@@ -196,6 +227,8 @@ export async function downloadYouTube(
     // characters outside it (such as "Édith" in some code pages, or any Japanese).
     ...(windows ? ["--encoding", "utf-8"] : []),
     "--no-playlist",
+    // Never reuse a file left by an earlier download with the same name.
+    "--force-overwrites",
     "-o",
     // yt-dlp reads % in the output name as a template field; %% is a literal %.
     platformTools(platform).path.join(folder, `${baseName.replace(/%/g, "%%")}.%(ext)s`),
@@ -203,11 +236,14 @@ export async function downloadYouTube(
     "after_move:filepath",
     `https://www.youtube.com/watch?v=${youtubeId}`,
   ];
-  let result = await run(ytDlp, args, YTDLP_TIMEOUT_MS);
+  let result = await run(ytDlp, args, YTDLP_TIMEOUT_MS, signal);
+  throwIfCancelled(signal);
   // YouTube refuses a download now and then (HTTP 403); another try usually works.
   for (let retry = 1; retry <= FORBIDDEN_RETRIES && !result.ok && isForbidden(result.stderr); retry++) {
     await pause(1500 * retry);
-    result = await run(ytDlp, args, YTDLP_TIMEOUT_MS);
+    throwIfCancelled(signal);
+    result = await run(ytDlp, args, YTDLP_TIMEOUT_MS, signal);
+    throwIfCancelled(signal);
   }
   if (!result.ok && isForbidden(result.stderr)) {
     // An old yt-dlp gets refused far more often; it says so in its own warning.
@@ -220,6 +256,8 @@ export async function downloadYouTube(
   if (!result.ok && isUnavailable(result.stderr)) {
     throw new Error("This YouTube video isn't available (removed, private or blocked where you are). Dig another record.");
   }
+  if (!result.ok && isOffline(result.stderr)) throw new Error(networkErrorMessage("YouTube"));
+  if (!result.ok && isServerError(result.stderr)) throw new Error(serverDownMessage("YouTube"));
   if (!result.ok) throw new Error(`yt-dlp failed: ${lastLine(result.stderr) || result.error}`);
   const path = lastLine(result.stdout);
   if (!path) throw new Error("yt-dlp failed: it did not report a file");
